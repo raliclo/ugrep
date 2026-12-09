@@ -512,6 +512,17 @@ for T in 'a^b 1' 'a$b 1' 'a$$ 1' '^^a 1' '^a$ 1' 'a$\|zz 3' '\(a$\) 3' 'x$\|^a$ 
   N=`printf 'a^b\na$b\na\nxa\na$\n^a\n$\n' | $UGREP -G -c "$PAT"`
   [ "$N" == "${T#* }" ] || ERR "-G -c '$PAT' expected ${T#* } got $N"
 done
+
+# ERE: a character class loop before a literal that repeats a character of the
+# class; the lookback characters of the DFA cut must cover the whole class
+# (reflex::Ranges looked up the first overlapping range with a key that is not
+# a strict weak ordering, which libc++ resolves differently from libstdc++)
+for T in 'a[A-Z]*PP aXPP' 'a[B-Z]*PP aXPP' 'a[A-Z]*PP aXYPP' 'ab[A-Z]*SKIPPED abXSKIPPED' 'xyT[A-Z]*SKIPPED xyTSKIPPED' 'a[A-Z]*PPP aXPPP' ; do
+  PAT="${T% *}"
+  printf .
+  N=`printf '%s\n' "${T#* }" | $UGREP -E -c "$PAT"`
+  [ "$N" == "1" ] || ERR "-E -c '$PAT' on '${T#* }' expected 1 got $N"
+done
  
 # optional: verify SIMD, PM-4, Bitap, and Bloom filter optimizations
 # a=

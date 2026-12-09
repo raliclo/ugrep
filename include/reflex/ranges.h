@@ -193,6 +193,29 @@ class Ranges : public std::set< std::pair<T,T>,range_compare<T> > {
   {
     insert(val, val);
   }
+  /// The first range in the set that overlaps r, or end().
+  /// Searching with r itself is undefined: r may overlap two stored ranges, so it compares equivalent to
+  /// both while they are not equivalent to each other, which is not a strict weak ordering. libstdc++
+  /// happens to return the first; libc++ stops at the first equivalent node it meets in a unique-key set,
+  /// often a later one, and callers that merge forward from it then leave an overlapping range behind
+  /// (ugrep -E 'a[A-Z]*PP' did not match aXPP when built against libc++). The point key [lo,lo] is
+  /// equivalent to at most one of the disjoint stored ranges, so lower_bound on it is well defined: the
+  /// first range whose upper bound is not below lo. It overlaps r unless it lies entirely after r.
+  iterator first_overlap(const value_type& r)
+  {
+    iterator i = container_type::lower_bound(value_type(r.first, r.first));
+    if (i != container_type::end() && key_compare()(r, *i))
+      return container_type::end();
+    return i;
+  }
+  /// The first range in the set that overlaps r, or end(), see above.
+  const_iterator first_overlap(const value_type& r) const
+  {
+    const_iterator i = container_type::lower_bound(value_type(r.first, r.first));
+    if (i != container_type::end() && key_compare()(r, *i))
+      return container_type::end();
+    return i;
+  }
   /// Update ranges to include range [lo,hi] by merging overlapping ranges into one range.
   std::pair<iterator,bool> insert(const value_type& r) ///< range
     /// @returns a pair of an iterator to the range and a flag indicating whether the range was inserted as new.
@@ -207,7 +230,7 @@ class Ranges : public std::set< std::pair<T,T>,range_compare<T> > {
   {
     // r = [lo,hi]
     value_type r(lo, hi);
-    iterator i = container_type::find(r);
+    iterator i = first_overlap(r);
     // if [lo,hi] does not overlap any range in the set then insert [lo,hi]
     if (i == container_type::end())
       return container_type::insert(r);
@@ -240,7 +263,7 @@ class Ranges : public std::set< std::pair<T,T>,range_compare<T> > {
     const
     /// @returns iterator to the first range that overlaps the given range, or the end iterator.
   {
-    return container_type::find(value_type(lo, hi));
+    return first_overlap(value_type(lo, hi));
   }
   /// Find the range [lo',hi'] that includes the given value val, i.e. lo' <= val <= hi'.
   const_iterator find(const bound_type& val) ///< value to search for
@@ -683,7 +706,7 @@ class ORanges : public Ranges<T> {
   {
     // r = [lo+1, hi]
     value_type r(bump(lo), hi);
-    iterator i = container_type::find(r);
+    iterator i = this->first_overlap(r);
     // if [lo,hi] does not overlap any range in the set then return
     if (i == container_type::end())
       return false;

@@ -1,11 +1,15 @@
 # raliclo/ugrep: what this fork adds / 這個 fork 加了什麼
 
-Upstream [Genivia/ugrep](https://github.com/Genivia/ugrep), plus **one commit**
-on `develop` (the default branch). Every other branch equals upstream's.
+Upstream [Genivia/ugrep](https://github.com/Genivia/ugrep), plus **two commits**
+on `develop` (the default branch): the build files with the BRE anchor fix,
+then the `reflex::Ranges` fix. Every other branch equals upstream's.
 
-上游 Genivia/ugrep，加上 `develop`（預設分支）上的**一個** commit。其他分支都與上游相同。
+上游 Genivia/ugrep，加上 `develop`（預設分支）上的**兩個** commit：建置檔與 BRE 錨點修正，接著是
+`reflex::Ranges` 修正。其他分支都與上游相同。
 
-## Source fix / 原始碼修正
+## Source fixes / 原始碼修正
+
+### BRE anchors / BRE 錨點
 
 In a basic regex (`-G`, and ugrep run as `grep`) `^` and `$` are anchors only
 where POSIX and GNU grep make them anchors -- `^` at the start of the pattern,
@@ -23,6 +27,28 @@ branch.
 `^`、`$` 都當錨點，為 GNU grep 寫的腳本因此找不到 ugrep 說不存在的文字。修改在
 `lib/convert.cpp`，`tests/verify.sh` 有九個案例，其中第一個在上游 7.8.5 上會失敗。LinuxCS 的
 guest 的 `/bin/grep` 就是用這個分支建的。
+
+### Range lookups that depend on the C++ library / 依 C++ 函式庫而不同的範圍查找
+
+`reflex::Ranges` (`include/reflex/ranges.h`) looked up the first range
+overlapping `[lo,hi]` with `std::set::find`/`lower_bound` keyed on `[lo,hi]`
+itself. Such a key can overlap two stored ranges, so it compares equivalent to
+both while they are not equivalent to each other -- not a strict weak
+ordering, and undefined for the standard library. libstdc++ happened to return
+the first range; libc++ (macOS) returns the first equivalent node it meets, and
+the merge that follows left a range behind. So built on macOS,
+`ugrep -E 'a[A-Z]*PP'` did not match `aXPP` (the DFA cut's lookback set came
+out `A..O` instead of `A..Z`). The lookup now uses the point key `[lo,lo]`,
+which is equivalent to at most one stored range. `tests/verify.sh` has six
+`-E` cases; they fail against the unfixed header built with Apple clang.
+
+`reflex::Ranges`（`include/reflex/ranges.h`）以 `[lo,hi]` 本身為鍵，用 `std::set::find`／`lower_bound`
+找第一個重疊的範圍。這樣的鍵可能同時與兩個已存的範圍重疊，於是它與兩者都「等價」，而那兩者彼此
+並不等價——這不是嚴格弱序，對標準函式庫而言結果未定義。libstdc++ 碰巧回傳第一個範圍；libc++
+（macOS）回傳它最先遇到的等價節點，接下來的合併就漏掉了一個範圍。因此在 macOS 上建置時，
+`ugrep -E 'a[A-Z]*PP'` 比對不到 `aXPP`（DFA cut 的 lookback 集合是 `A..O` 而不是 `A..Z`）。查找
+現在改用單點鍵 `[lo,lo]`，它最多只與一個已存範圍等價。`tests/verify.sh` 有六個 `-E` 案例；以 Apple
+clang 建置未修正的標頭時它們會失敗。
 
 ## Build files / 建置檔
 
@@ -52,16 +78,16 @@ release notes 會列出每一個與上游不同的檔案。
 
 ```sh
 git fetch upstream --tags            # upstream = https://github.com/Genivia/ugrep
-git rebase v7.8.6                    # may conflict only in lib/convert.cpp or tests/verify.sh
+git rebase v7.8.6                    # may conflict only in lib/convert.cpp, include/reflex/ranges.h or tests/verify.sh
 git push --force-with-lease origin develop
 ```
 
-CI then publishes `v7.8.6-fork.1`. If upstream has fixed the anchors itself,
-drop those two files' hunks during the rebase. Upstream's own workflows
+CI then publishes `v7.8.6-fork.1`. If upstream has fixed either bug itself,
+drop that fix's hunks during the rebase. Upstream's own workflows
 (`c-cpp`, `codeql`, `autobuild-static`, `winget`) are disabled in this
 repository's Actions settings rather than edited, so they never conflict.
 
-接著 CI 會發布 `v7.8.6-fork.1`。如果上游自己修好了錨點，rebase 時就把那兩個檔案的修改拿掉。
+接著 CI 會發布 `v7.8.6-fork.1`。如果上游自己修好了其中一個 bug，rebase 時就把那個 commit 拿掉。
 上游自己的 workflow 是在本 repo 的 Actions 設定裡停用，而不是改檔，所以永遠不會衝突。
 
 Do not open pull requests upstream from this branch: Genivia/ugrep's
