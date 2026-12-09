@@ -503,6 +503,16 @@ for PAT in '\.' 'et' 'hendrerit' 'aliquam' 'sit amet aliquam' 'Nunc hendrerit at
 done
 fi
 
+# BRE: ^ is an anchor only at the start of the pattern, after \( and after \|,
+# and $ only at the end of the pattern, before \) and before \|; anywhere else
+# both are ordinary characters (POSIX, GNU grep)
+for T in 'a^b 1' 'a$b 1' 'a$$ 1' '^^a 1' '^a$ 1' 'a$\|zz 3' '\(a$\) 3' 'x$\|^a$ 1' '\(^a\) 4' ; do
+  PAT="${T% *}"
+  printf .
+  N=`printf 'a^b\na$b\na\nxa\na$\n^a\n$\n' | $UGREP -G -c "$PAT"`
+  [ "$N" == "${T#* }" ] || ERR "-G -c '$PAT' expected ${T#* } got $N"
+done
+ 
 # optional: verify SIMD, PM-4, Bitap, and Bloom filter optimizations
 # a=
 # for (( i = 1; i <= 8; ++i )); do

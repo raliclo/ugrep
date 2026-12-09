@@ -2213,10 +2213,30 @@ std::string convert(const char *pattern, const char *signature, convert_flag_typ
         }
         break;
       case '^':
+        if ((flags & convert_flag::basic) && !beg)
+        {
+          // BRE: ^ is an anchor only at the start of the pattern, after \( and
+          // after \|; anywhere else it is an ordinary character (POSIX, GNU grep)
+          regex.append(&pattern[loc], pos - loc).append("\\^");
+          loc = pos + 1;
+          anc = false;
+          beg = false;
+          break;
+        }
         anc = true;
         beg = false;
         break;
       case '$':
+        if ((flags & convert_flag::basic) && pos + 1 < len && !(pattern[pos + 1] == '\\' && pos + 2 < len && (pattern[pos + 2] == ')' || pattern[pos + 2] == '|')))
+        {
+          // BRE: $ is an anchor only at the end of the pattern, before \) and
+          // before \|; anywhere else it is an ordinary character (POSIX, GNU grep)
+          regex.append(&pattern[loc], pos - loc).append("\\$");
+          loc = pos + 1;
+          anc = false;
+          beg = false;
+          break;
+        }
         if (beg && (flags & convert_flag::lex))
           throw regex_error(regex_error::empty_expression, pattern, pos);
         anc = true;

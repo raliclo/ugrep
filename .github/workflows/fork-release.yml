@@ -1,0 +1,125 @@
+# Fork CI: build, test and package ugrep on Linux, macOS and Windows, each on
+# x86_64 and arm64 runners, then publish the binaries as release
+# vX.Y.Z-fork.N, X.Y.Z being the latest upstream tag (publish.zsh). A tree
+# already released is built and tested but not published again. Runs on the
+# fork's develop branch only;
+# upstream's own workflows are disabled in this fork's settings, not edited,
+# so this branch stays upstream + one commit.
+# Fork CI：在 Linux、macOS、Windows 的 x86_64 與 arm64 runner 上建置、測試並打包 ugrep，再把
+# 執行檔發布為最新上游 tag 的 release（publish.zsh）。只在 fork 的 develop 分支執行；上游自己的
+# workflow 是在本 fork 的設定裡停用，而不是改檔，讓這個分支維持「上游 + 一個 commit」。
+name: fork-release
+
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # The release this HEAD would be, decided once so every archive carries
+  # the same name. publish.zsh --plan is the one place that decides it.
+  # 這個 HEAD 會是哪一個 release，只決定一次，讓每份封存帶同一個名字。由 publish.zsh --plan 決定。
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      upstream: ${{ steps.p.outputs.upstream }}
+      tag: ${{ steps.p.outputs.tag }}
+      name: ${{ steps.p.outputs.name }}
+      published: ${{ steps.p.outputs.published }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: zsh
+        run: sudo apt-get update -q && sudo apt-get install -y -q zsh
+      - name: Plan / 規劃
+        id: p
+        run: |
+          set -euo pipefail
+          zsh publish.zsh --plan | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    name: ${{ matrix.platform }}
+    needs: plan
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-x86_64,   runner: ubuntu-24.04 }
+          - { platform: linux-aarch64,  runner: ubuntu-24.04-arm }
+          - { platform: macos-x86_64,   runner: macos-26-intel }
+          - { platform: macos-arm64,    runner: macos-26 }
+          - { platform: windows-x86_64, runner: windows-2025,   arch: x64 }
+          - { platform: windows-arm64,  runner: windows-11-arm, arch: arm64 }
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Libraries (Linux) / 函式庫（Linux）
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends \
+            libbz2-dev liblzma-dev libpcre2-dev zlib1g-dev liblz4-dev libzstd-dev zstd file
+
+      - name: Build and test (Linux, macOS) / 建置與測試（Linux、macOS）
+        if: runner.os != 'Windows'
+        shell: bash
+        run: bash fork/build_unix.sh ${{ matrix.platform }} ${{ needs.plan.outputs.upstream }} dist ${{ needs.plan.outputs.name }}
+
+      - name: MSVC environment / MSVC 環境
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+
+      - name: Build (Windows) / 建置（Windows）
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./fork/build_windows.ps1 -Arch ${{ matrix.arch }} -Platform ${{ matrix.platform }} -Version ${{ needs.plan.outputs.upstream }} -OutDir dist -Name ${{ needs.plan.outputs.name }}
+
+      # The binary that goes into the archive, against grep.
+      # 要放進封存的那個執行檔，與 grep 比對。
+      - name: Smoke test / 冒煙測試
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ runner.os }}" = Windows ]; then bash fork/smoke.sh fork-obj/ugrep.exe
+          else bash fork/smoke.sh bin/ugrep; fi
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ugrep-${{ matrix.platform }}
+          path: |
+            dist/ugrep-*
+          if-no-files-found: error
+
+  publish:
+    needs: [plan, build]
+    if: github.ref == 'refs/heads/develop' && needs.plan.outputs.published != 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v7
+        with:
+          path: dist
+          merge-multiple: true
+      - name: zsh
+        run: sudo apt-get update -q && sudo apt-get install -y -q zsh
+      - name: Publish ${{ needs.plan.outputs.tag }} / 發布 ${{ needs.plan.outputs.tag }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l dist
+          zsh publish.zsh dist --publish
