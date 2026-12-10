@@ -1,0 +1,178 @@
+# Fork benchmark: ugrep against GNU grep and BSD grep on Linux, macOS and
+# Windows, x86_64 and arm64, on the published corpus (release
+# bench-corpus-v1, checked against fork/bench/corpus.sha256). The ugrep
+# measured is the release build (fork/build_unix.sh, fork/build_windows.ps1).
+# Each job writes the machine it ran on beside the timings; the report job
+# puts the six side by side. GNU grep: the distribution's on Linux, Homebrew's
+# on macOS, Scoop's on Windows. BSD grep: macOS's own /usr/bin/grep; no
+# package manager used here (apt, Homebrew, Scoop, winget) ships one for
+# Linux or Windows, so those columns are absent rather than faked.
+# Fork 基準測試：在 Linux、macOS、Windows 的 x86_64 與 arm64 上，以已發布的語料（release
+# bench-corpus-v1，依 fork/bench/corpus.sha256 核對）比較 ugrep、GNU grep 與 BSD grep。量的是
+# release 建置的 ugrep。每個工作把它所在的機器資訊與時間寫在一起；report 工作把六份並排。GNU
+# grep：Linux 用發行版的、macOS 用 Homebrew 的、Windows 用 Scoop 的。BSD grep：macOS 自帶的
+# /usr/bin/grep；這裡用到的套件管理器（apt、Homebrew、Scoop、winget）都沒有提供 Linux 或
+# Windows 版，所以那些欄位是空的，而不是拿別的東西頂替。
+name: fork-bench
+
+on:
+  push:
+    branches: [gnu-grep-compatibility]
+    paths:
+      - 'fork/bench/**'
+      - 'fork/build_*'
+      - 'fork/msvc_env.ps1'
+      - 'lib/**'
+      - 'include/**'
+      - 'src/**'
+      - '.github/workflows/fork-bench.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-bench-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CORPUS_TAG: bench-corpus-v1
+
+jobs:
+  bench:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-x86_64,   runner: ubuntu-24.04 }
+          - { platform: linux-aarch64,  runner: ubuntu-24.04-arm }
+          - { platform: macos-x86_64,   runner: macos-26-intel }
+          - { platform: macos-arm64,    runner: macos-26 }
+          - { platform: windows-x86_64, runner: windows-2025,   arch: x64 }
+          - { platform: windows-arm64,  runner: windows-11-arm, arch: arm64 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Tools (Linux) / 工具（Linux）
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends \
+            grep zstd libbz2-dev liblzma-dev libpcre2-dev zlib1g-dev liblz4-dev libzstd-dev file
+          echo "GNU_GREP=/usr/bin/grep" >> "$GITHUB_ENV"
+
+      - name: Tools (macOS) / 工具（macOS）
+        if: runner.os == 'macOS'
+        run: |
+          brew install grep zstd
+          echo "GNU_GREP=$(brew --prefix grep)/bin/ggrep" >> "$GITHUB_ENV"
+          echo "BSD_GREP=/usr/bin/grep" >> "$GITHUB_ENV"
+
+      - name: Tools (Windows) / 工具（Windows）
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Invoke-RestMethod -Uri https://get.scoop.sh -OutFile "$env:RUNNER_TEMP\install-scoop.ps1"
+          & "$env:RUNNER_TEMP\install-scoop.ps1" -RunAsAdmin
+          $shims = Join-Path $env:USERPROFILE 'scoop\shims'
+          $env:PATH = "$shims;$env:PATH"
+          Add-Content $env:GITHUB_PATH $shims
+          scoop install grep zstd
+          # the real grep.exe, not the scoop shim, which would add a process to every timing
+          $exe = Get-ChildItem (scoop prefix grep) -Recurse -Filter grep.exe | Select-Object -First 1
+          if (-not $exe) { throw 'scoop installed no grep.exe' }
+          Add-Content $env:GITHUB_ENV "GNU_GREP=$($exe.FullName)"
+
+      - name: Corpus / 語料
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p bench
+          curl -fsSL -o "bench/$CORPUS_TAG.tar.zst" \
+            "https://github.com/${{ github.repository }}/releases/download/$CORPUS_TAG/$CORPUS_TAG.tar.zst"
+          zstd -d -q -c "bench/$CORPUS_TAG.tar.zst" | tar -xf - -C bench
+          PY=$(command -v python3 || command -v python)
+          (cd bench && "$PY" -I -c 'import hashlib,sys
+          bad = 0
+          for line in open(sys.argv[1]):
+              want, name = line.split()
+              h = hashlib.sha256(open(name, "rb").read()).hexdigest()
+              print(("ok  " if h == want else "BAD ") + name + " " + h)
+              bad += h != want
+          sys.exit(bad)' ../fork/bench/corpus.sha256)
+
+      - name: Upstream version / 上游版本
+        shell: bash
+        run: |
+          set -euo pipefail
+          v=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-fork.*' HEAD)
+          echo "UPSTREAM=${v#v}" >> "$GITHUB_ENV"
+
+      - name: Build ugrep (Linux, macOS) / 建置 ugrep（Linux、macOS）
+        if: runner.os != 'Windows'
+        shell: bash
+        run: bash fork/build_unix.sh ${{ matrix.platform }} "$UPSTREAM" dist && echo "UGREP=$PWD/bin/ugrep" >> "$GITHUB_ENV"
+
+      - name: MSVC environment / MSVC 環境
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./fork/msvc_env.ps1 -Arch ${{ matrix.arch }}
+
+      - name: Build ugrep (Windows) / 建置 ugrep（Windows）
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./fork/build_windows.ps1 -Arch ${{ matrix.arch }} -Platform ${{ matrix.platform }} -Version $env:UPSTREAM -OutDir dist
+          Add-Content $env:GITHUB_ENV "UGREP=$((Resolve-Path fork-obj/ugrep.exe).Path)"
+
+      - name: Benchmark / 基準測試
+        shell: bash
+        run: |
+          set -euo pipefail
+          PY=$(command -v python3 || command -v python)
+          tools=(--tool "ugrep=$UGREP" --tool "gnu-grep=$GNU_GREP")
+          [ -n "${BSD_GREP:-}" ] && tools+=(--tool "bsd-grep=$BSD_GREP")
+          loc=()
+          case "$RUNNER_OS" in
+            Linux) loc=(--locale C.UTF-8) ;;
+            macOS) loc=(--locale en_US.UTF-8) ;;
+          esac
+          mkdir -p report
+          "$PY" -I fork/bench/bench.py --corpus "bench/$CORPUS_TAG/app.log" "${tools[@]}" "${loc[@]}" --runs 5 --title "${{ matrix.platform }} (${{ matrix.runner }})" \
+            --json "report/${{ matrix.platform }}.json" --md "report/${{ matrix.platform }}.md"
+          cat "report/${{ matrix.platform }}.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: bench-${{ matrix.platform }}
+          path: report/
+          if-no-files-found: error
+
+  report:
+    needs: bench
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bench-*
+          path: report
+          merge-multiple: true
+      - name: Report / 報告
+        run: |
+          set -euo pipefail
+          {
+            echo "# ugrep vs GNU grep vs BSD grep (${GITHUB_SHA::12})"
+            echo
+            for f in report/*.md; do cat "$f"; echo; done
+          } > report/README.md
+          cat report/README.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bench-report
+          path: report/

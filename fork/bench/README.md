@@ -1,0 +1,88 @@
+# Benchmark: ugrep vs GNU grep vs BSD grep / 基準測試
+
+`bench.py` times ugrep, GNU grep and BSD grep on one corpus and writes the
+machine it ran on beside the timings, so two reports can be compared.
+CI runs it on six platforms (`.github/workflows/fork-bench.yml`); the
+`bench-report` artifact of a run puts them side by side.
+
+`bench.py` 在同一份語料上計時 ugrep、GNU grep 與 BSD grep，並把執行的機器資訊與時間寫在一起，
+讓兩份報告可以比較。CI 在六個平台上執行（`.github/workflows/fork-bench.yml`）；每次執行的
+`bench-report` artifact 把它們並排。
+
+## Corpus / 語料
+
+3,000,000 log lines, 222,388,890 bytes, made by `gen_corpus.sh`, published as
+release [`bench-corpus-v1`](https://github.com/raliclo/ugrep/releases/tag/bench-corpus-v1)
+(`bench-corpus-v1.tar.zst`, 2.5 MB). CI downloads that file and checks both it
+and the extracted `app.log` against `corpus.sha256`, so every platform reads
+the same bytes.
+
+3,000,000 行 log，222,388,890 bytes，由 `gen_corpus.sh` 產生，發布為 release
+`bench-corpus-v1`（`bench-corpus-v1.tar.zst`，2.5 MB）。CI 下載該檔，並以 `corpus.sha256`
+核對它與解開的 `app.log`，讓每個平台讀到相同的位元組。
+
+```sh
+curl -fsSLO https://github.com/raliclo/ugrep/releases/download/bench-corpus-v1/bench-corpus-v1.tar.zst
+zstd -dc bench-corpus-v1.tar.zst | tar -xf -
+shasum -a 256 -c /path/to/fork/bench/corpus.sha256      # Linux: sha256sum -c
+```
+
+## The greps / 各平台的 grep
+
+| Platform | GNU grep | BSD grep |
+|---|---|---|
+| macOS | `brew install grep` (as `ggrep`) | `/usr/bin/grep`, part of macOS |
+| Linux | the distribution's `/usr/bin/grep` (`apt-get install grep`) | none packaged |
+| Windows | `scoop install grep` | none packaged |
+
+No package manager used here -- apt, Homebrew, Scoop, winget -- ships BSD
+grep for Linux or Windows, so those reports have no BSD column rather than
+something else under its name. winget's only grep is `GnuWin32.Grep` 2.5.4
+(2009); it is not used, Scoop's GNU grep is current.
+On Windows the timing uses Scoop's real `grep.exe`, not its shim, which would
+add a process to every run.
+
+這裡用到的套件管理器（apt、Homebrew、Scoop、winget）都沒有 Linux 或 Windows 版的 BSD grep，
+所以那些報告沒有 BSD 欄，而不是拿別的東西頂替。winget 唯一的 grep 是 `GnuWin32.Grep` 2.5.4
+（2009 年），不使用；Scoop 的 GNU grep 是新版。Windows 上計時用的是 Scoop 真正的 `grep.exe`，
+不是它的 shim——shim 會讓每次執行多一個行程。
+
+## Running it / 執行
+
+```sh
+python3 -I fork/bench/bench.py --corpus bench-corpus-v1/app.log \
+    --tool ugrep=bin/ugrep --tool gnu-grep=$(command -v ggrep) --tool bsd-grep=/usr/bin/grep \
+    --locale en_US.UTF-8 --runs 5 --json out.json --md out.md
+```
+
+Every case runs once to warm the page cache, then `--runs` times; the report
+gives the median. Output goes to a file, not `/dev/null`: GNU grep and ugrep
+both stop at the first match when stdout is `/dev/null`, which measures
+nothing (a first run here timed ugrep at 5 ms for 212 MB that way). The tools
+must print the same number of lines for every case, or the case is marked
+MISMATCH and the script exits 1.
+
+每個案例先跑一次暖身（讓語料進入 page cache），再跑 `--runs` 次，報告取中位數。輸出寫進檔案
+而不是 `/dev/null`：stdout 是 `/dev/null` 時 GNU grep 與 ugrep 都在第一個命中就停，量不到東西
+（這裡第一次就這樣把 ugrep 量成 212 MB 只要 5 ms）。每個案例各工具印出的行數必須相同，否則標為
+MISMATCH，腳本以 1 結束。
+
+## What the machine section records / 機器資訊記錄了什麼
+
+CPU model, physical and logical cores, memory, OS and kernel, GitHub runner
+image (`ImageOS`, `ImageVersion`), locale, UTC date, each tool's
+`--version`, and the corpus sha256. CI runners are shared virtual machines:
+compare tools within one report, and treat differences between runs of the
+same runner as noise until they repeat.
+
+CPU 型號、實體與邏輯核心數、記憶體、OS 與 kernel、GitHub runner 映像（`ImageOS`、
+`ImageVersion`）、locale、UTC 日期、各工具的 `--version`，以及語料的 sha256。CI runner 是共用
+的虛擬機：請在同一份報告內比較工具；同一種 runner 不同次執行之間的差異，在重複出現之前都當作雜訊。
+
+## One result / 一份結果
+
+`results/macos-arm64-local.md`: an Apple M4 Mac, not a CI runner, with the
+ugrep of this branch built without PCRE2 (as the macOS release is).
+
+`results/macos-arm64-local.md`：一台 Apple M4 Mac（不是 CI runner），ugrep 為本分支、不含 PCRE2
+的建置（與 macOS release 相同）。

@@ -50,23 +50,52 @@ which is equivalent to at most one stored range. `tests/verify.sh` has six
 現在改用單點鍵 `[lo,lo]`，它最多只與一個已存範圍等價。`tests/verify.sh` 有六個 `-E` 案例；以 Apple
 clang 建置未修正的標頭時它們會失敗。
 
-### ERE `^` in the middle of a pattern / ERE 樣式中段的 `^`
+### POSIX and GNU grep syntax, ERE `^` / POSIX 與 GNU grep 語法、ERE `^`
 
-In an ERE, `^` is an anchor wherever it appears, so `a^b` can never match and
-`a*^b` matches only `b` at the start of a line (POSIX, GNU and BSD grep -E).
-ugrep's matchers test `^` against where the match started, so after `a` was
-consumed `^` still held: `a^b` matched `ab`. `lib/pattern.cpp` now drops every
-followpos edge from a position that consumes a non-newline character to a
-mid-pattern `^`; leading anchors and positions that may consume `\n` are left
-alone. Taken from the `^` part of 499973a on branch `gnu-grep-compatibility`,
-without that commit's grep-mode syntax changes. `tests/verify.sh` has four
-`-E` cases with GNU grep's counts; they fail against the unfixed tree.
+POSIX and GNU grep regex syntax, checked case by case against GNU grep 3.12
+(`ggrep`) and macOS libc `regcomp`. The `^` row is the third commit on
+`develop`; the rest is the fourth.
 
-ERE 裡 `^` 在任何位置都是錨點，所以 `a^b` 永遠比對不到，`a*^b` 只比對行首的 `b`（POSIX、GNU 與
-BSD grep -E）。ugrep 的 matcher 以比對起點判斷 `^`，吃掉 `a` 之後 `^` 仍成立：`a^b` 會比對到
-`ab`。`lib/pattern.cpp` 現在刪除「從吃掉非換行字元的位置到樣式中段 `^`」的每條 followpos 邊；開頭的
-錨點與可能吃到 `\n` 的位置不動。取自 `gnu-grep-compatibility` 分支上 499973a 的 `^` 部分，不含該 commit
-的 grep 模式語法修改。`tests/verify.sh` 有四個 `-E` 案例，期望值是 GNU grep 的計數；對未修正的樹會失敗。
+POSIX 與 GNU grep 的正規式語法，逐一與 GNU grep 3.12（`ggrep`）以及 macOS libc 的 `regcomp`
+比對過。`^` 那一列是 `develop` 上的第三個 commit，其餘是第四個。
+
+| Pattern | Before | Now | Where |
+|---|---|---|---|
+| `-E 'a^b'`, `a*^b`, `x?^a` | `^` held after a character was consumed: matched `ab`, `xa` | `^` is an anchor everywhere in an ERE, as POSIX says | `lib/pattern.cpp`, every mode |
+| `-G '*a'`, `^*a`, `\(*a\)` | error | `*` is literal there (POSIX BRE) | `lib/convert.cpp`, every `-G` |
+| `-G '\(\)'` | error | matches the empty string (POSIX BRE) | `lib/convert.cpp`, every `-G` |
+| `[[:>:]]` | translated to `\<`, start of word | `\>`, end of word | `lib/convert.cpp`, every mode |
+| `[\]`, `[\n]`, `[a&&b]` | `\` escaped, `&&` `\|\|` `--` were set operators | `\` and those are ordinary characters (POSIX bracket expression) | grep mode |
+| `\(a\)\1`, `(a)\1` | error | matched by PCRE2 when ugrep has it; still an error without PCRE2 (a DFA cannot match a back-reference) | grep mode |
+| `-E '*a'`, `^*a`, `{1}a`, `a\|*b` | error | ignored as GNU grep -E does (`^*` is `(^)*`) | grep mode |
+| `-E 'a{'`, `a{x}` | error | `{` is literal when it starts no interval | grep mode |
+| `a{,2}`, `a\{,2\}` | error | `{0,2}` | grep mode |
+| `()`, `(\|a)`, `a\|\|b` | error | the empty alternative matches the empty string | grep mode |
+| `-E 'a+?'` | lazy `a+` (`-o` printed `a`) | `(a+)?`, greedy (`-o` prints `aaa`) | grep mode |
+| `-G '\{'`, `^\{`, `\+a` | error / repeat | literal at the start, as GNU grep | grep mode |
+
+*grep mode* is ugrep run as `grep`/`egrep` or with `--grep`
+(`convert_flag::posix`); without it ugrep keeps its own syntax, so `[\d]`
+is still a digit. `tests/verify.sh` has 35 new cases, each expected count
+being GNU grep 3.12's; 24 of the 25 grep-mode ones fail against the
+unfixed tree.
+
+*grep mode* 指以 `grep`/`egrep` 之名或加 `--grep` 執行的 ugrep（`convert_flag::posix`）；
+不在 grep mode 時 ugrep 保留自己的語法，所以 `[\d]` 仍是數字。`tests/verify.sh` 新增 35 個案例，
+期望值都是 GNU grep 3.12 的計數；25 個 grep mode 案例中有 24 個在未修正的樹上失敗。
+
+Left as they are / 維持原狀:
+
+- `-o` on `{1}a`, `^*a`, `(^a)+`: GNU grep selects the line, then its regex
+  engine prints no match for it. ugrep prints what its line selection matched.
+  GNU grep 選中該行，其 regex 引擎卻印不出比對；ugrep 印出它選中該行所依的比對。
+- `[[:<:]]`, `[[:>:]]`: GNU grep rejects them; ugrep keeps the BSD meaning.
+  GNU grep 拒絕；ugrep 保留 BSD 的意義。
+- The macOS release has no PCRE2, so no back-references there.
+  macOS release 不含 PCRE2，所以那裡沒有回溯參照。
+
+Benchmark: [`fork/bench/`](bench/README.md), and `fork-bench.yml`.
+基準測試：`fork/bench/` 與 `fork-bench.yml`。
 
 ## Build files / 建置檔
 
@@ -77,6 +106,8 @@ BSD grep -E）。ugrep 的 matcher 以比對起點判斷 `^`，吃掉 `a` 之後
 | `fork/build_windows.ps1` | MSVC x64 and arm64 with `cl` (the `msvc/` solution has no ARM64), `.zip` |
 | `fork/smoke.sh` | the packaged binary against grep on a generated log |
 | `publish.zsh` | publishes the six archives as release `vX.Y.Z-fork.N` |
+| `fork/msvc_env.ps1` | MSVC environment for `cl`, in place of `ilammy/msvc-dev-cmd` (Node.js 20 in every release) |
+| `.github/workflows/fork-bench.yml`, `fork/bench/` | ugrep vs GNU grep vs BSD grep on six platforms, with machine info |
 
 ## Releases / 發布
 

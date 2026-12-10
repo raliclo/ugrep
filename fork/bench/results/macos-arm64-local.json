@@ -1,0 +1,329 @@
+{
+  "machine": {
+    "cpu": "Apple M4",
+    "arch": "arm64",
+    "logical_cpus": 10,
+    "physical_cores": 10,
+    "memory_gib": 16.0,
+    "os": "macOS 27.3 (26C60)",
+    "python": "3.15.2",
+    "runner": {},
+    "locale": "en_US.UTF-8",
+    "date_utc": "2026-12-10T02:56:16Z"
+  },
+  "corpus": {
+    "path": "app.log",
+    "bytes": 222388890,
+    "sha256": "133c7b4e922fc0965607fe1c3ec4d4ead11841000d9b4d5f2a4a6e1aa22fdc91"
+  },
+  "versions": {
+    "ugrep": "ugrep 7.8.5 aarch64-apple-darwin27.3.0 +neon/AArch64; -z:zlib,bzip2,7z,tar/pax/cpio/zip",
+    "gnu-grep": "ggrep (GNU grep) 3.12",
+    "bsd-grep": "grep (BSD grep, GNU compatible) 2.6.0-FreeBSD"
+  },
+  "runs": 5,
+  "results": [
+    {
+      "case": "literal, rare",
+      "args": [
+        "-F",
+        "status=500"
+      ],
+      "tools": {
+        "ugrep": {
+          "min_s": 0.0268,
+          "median_s": 0.0269,
+          "lines": 30928
+        },
+        "gnu-grep": {
+          "min_s": 0.0646,
+          "median_s": 0.0652,
+          "lines": 30928
+        },
+        "bsd-grep": {
+          "min_s": 0.7518,
+          "median_s": 0.7587,
+          "lines": 30928
+        }
+      },
+      "agree": true
+    },
+    {
+      "case": "literal, frequent",
+      "args": [
+        "-F",
+        "ERROR"
+      ],
+      "tools": {
+        "ugrep": {
+          "min_s": 0.0604,
+          "median_s": 0.0613,
+          "lines": 750000
+        },
+        "gnu-grep": {
+          "min_s": 0.103,
+          "median_s": 0.1054,
+          "lines": 750000
+        },
+        "bsd-grep": {
+          "min_s": 0.5198,
+          "median_s": 0.5213,
+          "lines": 750000
+        }
+      },
+      "agree": true
+    },
+    {
+      "case": "ignore case",
+      "args": [
+        "-i",
+        "error"
+      ],
+      "tools": {
+        "ugrep": {
+          "min_s": 0.0748,
+          "median_s": 0.0761,
+          "lines": 750000
+        },
+        "gnu-grep": {
+          "min_s": 0.1437,
+          "median_s": 0.1448,
+          "lines": 750000
+        },
+        "bsd-grep": {
+          "min_s": 2.2635,
+          "median_s": 2.2969,
+          "lines": 750000
+        }
+      },
+      "agree": true
+    },
+    {
+      "case": "alternation -E",
+      "args": [
+        "-E",
+        "status=500|ERROR worker-7 "
+      ],
+      "tools": {
+        "ugrep": {
+          "min_s": 0.08,
+          "median_s": 0.0807,
+          "lines": 402062
+        },
+        "gnu-grep": {
+          "min_s": 0.135,
+          "median_s": 0.1369,
+          "lines": 402062
+        },
+        "bsd-grep": {
+          "min_s": 2.3197,
+          "median_s": 2.3324,
+          "lines": 402062
+        }
+      },
+      "agree": true
+    },
+    {
+      "case": "class and star -E",
+      "args": [
+        "-E",
+        "id=[0-9]*99 "
+      ],
+      "tools": {
+        "ugrep": {
+          "min_s": 0.0925,
+          "median_s": 0.095,
+          "lines": 30000
+        },
+        "gnu-grep": {
+          "min_s": 0.1518,
+          "median_s": 0.1544,
+          "lines": 30000
+        },
+        "bsd-grep": {
+          "min_s": 1.2099,
+          "median_s": 1.2127,
+          "lines": 30000
+        }
+      },
+      "agree": true
+    },
+    {
+      "case": "BRE -G",
+      "args": [
+        "-G",
+        "worker-[3-5] id=[0-9]*7 "
+      ],
+      "tools": {
+        "ugrep": {
+          "min_s": 0.0933,
+          "median_s": 0.0941,
+          "lines": 150000
+        },
+        "gnu-grep": {
+          "min_s": 0.1683,
+          "median_s": 0.169,
+          "lines": 150000
+        },
+        "bsd-grep": {
+          "min_s": 1.1027,
+          "median_s": 1.108,
+          "lines": 150000
+        }
+      },
+      "agree": true
+    },
+    {
+      "case": "interval -E",
+      "args": [
+        "-E",
+        "id=[0-9]{6}9 "
+      ],
+      "tools": {
+        "ugrep": {
+          "min_s": 0.0959,
+          "median_s": 0.0963,
+          "lines": 200000
+        },
+        "gnu-grep": {
+          "min_s": 0.1626,
+          "median_s": 0.1634,
+          "lines": 200000
+        },
+        "bsd-grep": {
+          "min_s": 0.9989,
+          "median_s": 1.0113,
+          "lines": 200000
+        }
+      },
+      "agree": true
+    },
+    {
+      "case": "word -w",
+      "args": [
+        "-w",
+        "ok"
+      ],
+      "tools": {
+        "ugrep": {
+          "min_s": 0.1583,
+          "median_s": 0.1602,
+          "lines": 3000000
+        },
+        "gnu-grep": {
+          "min_s": 0.855,
+          "median_s": 0.862,
+          "lines": 3000000
+        },
+        "bsd-grep": {
+          "min_s": 1.3972,
+          "median_s": 1.4054,
+          "lines": 3000000
+        }
+      },
+      "agree": true
+    },
+    {
+      "case": "invert -v",
+      "args": [
+        "-v",
+        "status=200"
+      ],
+      "tools": {
+        "ugrep": {
+          "min_s": 0.0931,
+          "median_s": 0.0941,
+          "lines": 30928
+        },
+        "gnu-grep": {
+          "min_s": 0.0994,
+          "median_s": 0.0998,
+          "lines": 30928
+        },
+        "bsd-grep": {
+          "min_s": 0.4784,
+          "median_s": 0.4851,
+          "lines": 30928
+        }
+      },
+      "agree": true
+    },
+    {
+      "case": "count -c",
+      "args": [
+        "-c",
+        "-E",
+        "WARN worker-[0-3]"
+      ],
+      "tools": {
+        "ugrep": {
+          "min_s": 0.0381,
+          "median_s": 0.0383,
+          "lines": 1
+        },
+        "gnu-grep": {
+          "min_s": 0.0842,
+          "median_s": 0.0853,
+          "lines": 1
+        },
+        "bsd-grep": {
+          "min_s": 0.4153,
+          "median_s": 0.418,
+          "lines": 1
+        }
+      },
+      "agree": true
+    },
+    {
+      "case": "only matching -o",
+      "args": [
+        "-o",
+        "-E",
+        "id=[0-9]+5 "
+      ],
+      "tools": {
+        "ugrep": {
+          "min_s": 0.1036,
+          "median_s": 0.1058,
+          "lines": 299999
+        },
+        "gnu-grep": {
+          "min_s": 0.252,
+          "median_s": 0.2535,
+          "lines": 299999
+        },
+        "bsd-grep": {
+          "min_s": 1.5632,
+          "median_s": 1.5641,
+          "lines": 299999
+        }
+      },
+      "agree": true
+    },
+    {
+      "case": "no match",
+      "args": [
+        "-F",
+        "zzzznotthere"
+      ],
+      "tools": {
+        "ugrep": {
+          "min_s": 0.0238,
+          "median_s": 0.0241,
+          "lines": 0
+        },
+        "gnu-grep": {
+          "min_s": 0.0437,
+          "median_s": 0.0443,
+          "lines": 0
+        },
+        "bsd-grep": {
+          "min_s": 0.2421,
+          "median_s": 0.2437,
+          "lines": 0
+        }
+      },
+      "agree": true
+    }
+  ]
+}
