@@ -1,18 +1,21 @@
 # Fork CI: build, test and package ugrep on Linux, macOS and Windows, each on
 # x86_64 and arm64 runners, then publish the binaries as release
 # vX.Y.Z-fork.N, X.Y.Z being the latest upstream tag (publish.zsh). A tree
-# already released is built and tested but not published again. Runs on the
-# fork's develop branch only;
+# already released is built and tested but not published again. Publishes
+# from the fork's develop branch only (gnu-grep-compatibility is built and
+# tested, not published);
 # upstream's own workflows are disabled in this fork's settings, not edited,
 # so this branch stays upstream + one commit.
 # Fork CI：在 Linux、macOS、Windows 的 x86_64 與 arm64 runner 上建置、測試並打包 ugrep，再把
-# 執行檔發布為最新上游 tag 的 release（publish.zsh）。只在 fork 的 develop 分支執行；上游自己的
+# 執行檔發布為最新上游 tag 的 release（publish.zsh）。只從 fork 的 develop 分支發布（gnu-grep-compatibility 只建置與測試）；上游自己的
 # workflow 是在本 fork 的設定裡停用，而不是改檔，讓這個分支維持「上游 + 一個 commit」。
 name: fork-release
 
 on:
   push:
-    branches: [develop]
+    # gnu-grep-compatibility is built and tested here too; only develop publishes (see the publish job)
+    # gnu-grep-compatibility 也在這裡建置與測試；只有 develop 會發布（見 publish 工作）
+    branches: [develop, gnu-grep-compatibility]
   workflow_dispatch:
 
 permissions:
@@ -34,7 +37,7 @@ jobs:
       name: ${{ steps.p.outputs.name }}
       published: ${{ steps.p.outputs.published }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: zsh
@@ -60,7 +63,7 @@ jobs:
           - { platform: windows-x86_64, runner: windows-2025,   arch: x64 }
           - { platform: windows-arm64,  runner: windows-11-arm, arch: arm64 }
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Libraries (Linux) / 函式庫（Linux）
         if: runner.os == 'Linux'
@@ -74,11 +77,12 @@ jobs:
         shell: bash
         run: bash fork/build_unix.sh ${{ matrix.platform }} ${{ needs.plan.outputs.upstream }} dist ${{ needs.plan.outputs.name }}
 
+      # fork/msvc_env.ps1, not ilammy/msvc-dev-cmd: every release of that action runs on Node.js 20
+      # fork/msvc_env.ps1，而不是 ilammy/msvc-dev-cmd：該 action 每一版都跑在 Node.js 20 上
       - name: MSVC environment / MSVC 環境
         if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: ${{ matrix.arch }}
+        shell: pwsh
+        run: ./fork/msvc_env.ps1 -Arch ${{ matrix.arch }}
 
       - name: Build (Windows) / 建置（Windows）
         if: runner.os == 'Windows'
@@ -94,7 +98,7 @@ jobs:
           if [ "${{ runner.os }}" = Windows ]; then bash fork/smoke.sh fork-obj/ugrep.exe
           else bash fork/smoke.sh bin/ugrep; fi
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ugrep-${{ matrix.platform }}
           path: |
@@ -108,10 +112,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
           merge-multiple: true
