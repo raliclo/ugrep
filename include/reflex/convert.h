@@ -70,6 +70,7 @@ namespace convert_flag {
   const convert_flag_type freespace  = 0x0100; ///< convert regex by removing spacing, same as `(?x)`
   const convert_flag_type notnewline = 0x0200; ///< inverted character classes and \s do not match newline `\n`
   const convert_flag_type permissive = 0x0400; ///< convert Unicode to more compact UTF-8 patterns, permits some invalid UTF-8 sequences
+  const convert_flag_type posix      = 0x0800; ///< POSIX and GNU grep syntax: `\` is literal in a bracket expression, a misplaced `*` `+` `?` `{` is literal, `{,n}` is `{0,n}`, an empty (sub)expression or alternative matches the empty string
   const convert_flag_type closing    = 0x8000; ///< permit matching ) literally when it has no opening (
 }
 

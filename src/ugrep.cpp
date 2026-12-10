@@ -7939,6 +7939,51 @@ void set_terminal_hyperlink()
   }
 }
 
+
+#if defined(HAVE_PCRE2)
+// true when regex has a back-reference \1 to \9 outside a bracket expression (POSIX bracket rules: \ is literal there)
+static bool has_backreference(const std::string& regex)
+{
+  const char *s = regex.c_str();
+  while (*s != '\0')
+  {
+    if (*s == '\\')
+    {
+      if (s[1] >= '1' && s[1] <= '9')
+        return true;
+      if (s[1] == '\0')
+        break;
+      s += 2;
+    }
+    else if (*s == '[')
+    {
+      ++s;
+      if (*s == '^')
+        ++s;
+      if (*s == ']')
+        ++s;
+      while (*s != '\0' && *s != ']')
+      {
+        if (*s == '[' && (s[1] == ':' || s[1] == '.' || s[1] == '='))
+        {
+          const char *e = strchr(s + 2, s[1]);
+          if (e != NULL && e[1] == ']')
+            s = e + 1;
+        }
+        ++s;
+      }
+      if (*s == ']')
+        ++s;
+    }
+    else
+    {
+      ++s;
+    }
+  }
+  return false;
+}
+#endif
+
 // search the specified files, directories, and/or standard input for pattern matches, may throw an exception
 void ugrep()
 {
@@ -8772,6 +8817,18 @@ void ugrep()
   // grep compatibility mode: literally match closing ) like GNU grep when not paired with ( unless -F or -P
   if (flag_grep && flag_mode != Mode::FIXED && flag_mode != Mode::PERL)
     convert_flags |= reflex::convert_flag::closing;
+
+  // grep compatibility mode: POSIX and GNU grep syntax for -G and -E, e.g. [\] matches a backslash, a leading * is literal
+  if (flag_grep && flag_mode != Mode::FIXED && flag_mode != Mode::PERL)
+  {
+    convert_flags |= reflex::convert_flag::posix;
+
+#if defined(HAVE_PCRE2)
+    // back-references \1 to \9 are POSIX but a DFA cannot match them: let PCRE2 match the converted -G or -E pattern
+    if (has_backreference(regex))
+      flag_mode = Mode::PERL;
+#endif
+  }
 
   // -Y or --empty: permit empty pattern matches
   if (flag_empty)

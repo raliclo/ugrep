@@ -525,15 +525,43 @@ for T in 'a[A-Z]*PP aXPP' 'a[B-Z]*PP aXPP' 'a[A-Z]*PP aXYPP' 'ab[A-Z]*SKIPPED ab
 done
 
 # ERE: ^ is an anchor wherever it appears, it never holds after a character
-# was consumed on the line (the matchers tested it against the match start);
-# expected counts are GNU grep 3.12's
+# was consumed on the line (the matchers tested it against the match start)
 for T in 'a^b 0' 'a*^b 1' 'x?^a 7' '(^a)+ 7' ; do
   PAT="${T% *}"
   printf .
   N=`printf 'ab\na^b\nb\nxa\n*a\n+a\n?a\n{1}a\na{\na{x}\n\\\\\nn\n.\naa\naaa\nabab\n' | $UGREP -E -c "$PAT"`
   [ "$N" == "${T#* }" ] || ERR "-E -c '$PAT' expected ${T#* } got $N"
 done
- 
+
+# grep compatibility mode (--grep, or ugrep run as grep/egrep): POSIX and GNU
+# grep syntax; every expected count is GNU grep 3.12's on the same input
+for T in 'E|[\]|1' 'E|[\n]|2' 'E|[a\]]|0' 'E|*a|12' 'E|^*a|12' 'E|a|*b|13' 'E|{1}a|12' 'E|a{|2' 'E|a{x}|1' 'E|a{,1}b|4' 'E|()b|4' 'E|(|x)a|12' 'E|a||b|16' 'E|a+?b|4' 'E|^+a|7' \
+         'G|*a|1' 'G|^*a|1' 'G|\(*a\)|1' 'G|[\]|1' 'G|\(\)b|4' 'G|\{|3' 'G|^\{|1' 'G|\+a|1' 'G|a\{,1\}b|4' 'G|a*\?b|4' ; do
+  M="${T%%|*}" ; R="${T#*|}" ; PAT="${R%|*}" ; WANT="${R##*|}"
+  printf .
+  N=`printf 'ab\na^b\nb\nxa\n*a\n+a\n?a\n{1}a\na{\na{x}\n\\\\\nn\n.\naa\naaa\nabab\n' | $UGREP --grep -$M -c "$PAT"`
+  [ "$N" == "$WANT" ] || ERR "--grep -$M -c '$PAT' expected $WANT got $N"
+done
+printf .
+N=`printf 'aaa\n' | $UGREP --grep -E -o 'a+?'`
+[ "$N" == "aaa" ] || ERR "--grep -E -o 'a+?' expected aaa got $N"
+printf .
+N=`printf 'ab\n' | $UGREP -E -c 'b[[:>:]]'`
+[ "$N" == "1" ] || ERR "-E -c 'b[[:>:]]' expected 1 got $N"
+# without --grep the ugrep syntax stays: \d is a digit inside a bracket
+printf .
+N=`printf '5\n' | $UGREP -E -c '[\d]'`
+[ "$N" == "1" ] || ERR "-E -c '[\d]' expected 1 got $N"
+# back-references need PCRE2: --grep matches -G and -E patterns with \1 with PCRE2
+if [ "$have_pcre2" == yes ]; then
+for T in 'G|\(a\)\1|2' 'G|\(ab\)\1|1' 'E|(a)\1|2' ; do
+  M="${T%%|*}" ; R="${T#*|}" ; PAT="${R%|*}" ; WANT="${R##*|}"
+  printf .
+  N=`printf 'ab\na^b\nb\nxa\n*a\n+a\n?a\n{1}a\na{\na{x}\n\\\\\nn\n.\naa\naaa\nabab\n' | $UGREP --grep -$M -c "$PAT"`
+  [ "$N" == "$WANT" ] || ERR "--grep -$M -c '$PAT' expected $WANT got $N"
+done
+fi
+
 # optional: verify SIMD, PM-4, Bitap, and Bloom filter optimizations
 # a=
 # for (( i = 1; i <= 8; ++i )); do

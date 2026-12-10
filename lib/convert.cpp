@@ -412,6 +412,31 @@ static std::string convert_ranges(const char *pattern, size_t pos, ORanges<int>&
 
 static void insert_list(const char *pattern, size_t len, size_t& pos, convert_flag_type flags, const std::map<size_t,std::string>& mod, ORanges<int>& ranges, const std::map<std::string,std::string> *macros);
 
+// a regex that matches the empty string, accepted by every target where () is not
+static const char EMPTY_REGEX[] = "(?:x{0})";
+
+// true when pattern[pos...] after a { is a valid interval body: digits [, [digits]] }, or ,digits} (GNU {,n})
+static bool valid_interval(const char *pattern, size_t len, size_t pos)
+{
+  size_t k = pos;
+  while (k < len && std::isdigit(static_cast<unsigned char>(pattern[k])))
+    ++k;
+  bool lo = k > pos;
+  if (k < len && pattern[k] == ',')
+  {
+    size_t j = ++k;
+    while (k < len && std::isdigit(static_cast<unsigned char>(pattern[k])))
+      ++k;
+    if (!lo && k == j)
+      return false;
+  }
+  else if (!lo)
+  {
+    return false;
+  }
+  return k < len && pattern[k] == '}';
+}
+
 static void expand_list(const char *pattern, size_t len, size_t& loc, size_t& pos, convert_flag_type flags, const std::map<size_t,std::string>& mod, const char *signature, const char *par, const std::map<std::string,std::string> *macros, std::string& regex, bool& nl)
 {
   size_t bls = pos - 1;
@@ -422,10 +447,18 @@ static void expand_list(const char *pattern, size_t len, size_t& loc, size_t& po
     invert = true;
     ++pos;
   }
+  // POSIX: within a bracket expression \ is an ordinary character and && || -- are not operators
+  bool posix = (flags & convert_flag::posix) != 0;
   while (pos + 1 < len)
   {
     int c = pattern[pos];
-    if (c == '\\')
+    if (c == '\\' && posix)
+    {
+      // translate POSIX [\] to [\\] for the target regex library
+      regex.append(&pattern[loc], pos - loc).append("\\\\");
+      loc = pos + 1;
+    }
+    else if (c == '\\')
     {
       c = pattern[++pos];
       if (c == 's' && (flags & convert_flag::notnewline))
@@ -473,7 +506,7 @@ static void expand_list(const char *pattern, size_t len, size_t& loc, size_t& po
           continue;
       }
     }
-    else if (c == '|' && pattern[pos + 1] == '|' && pos + 3 < len && pattern[pos + 2] == '[')
+    else if (!posix && c == '|' && pattern[pos + 1] == '|' && pos + 3 < len && pattern[pos + 2] == '[')
     {
       // character class union [abc||[def]]
       if (!supports_escape(signature, '['))
@@ -481,7 +514,7 @@ static void expand_list(const char *pattern, size_t len, size_t& loc, size_t& po
       pos += 3;
       expand_list(pattern, len, loc, pos, flags, mod, signature, par, macros, regex, nl);
     }
-    else if (c == '&' && pattern[pos + 1] == '&' && pos + 3 < len && pattern[pos + 2] == '[')
+    else if (!posix && c == '&' && pattern[pos + 1] == '&' && pos + 3 < len && pattern[pos + 2] == '[')
     {
       bool nl1;
       // character class intersection [a-z&&[^aeiou]]
@@ -490,7 +523,7 @@ static void expand_list(const char *pattern, size_t len, size_t& loc, size_t& po
       pos += 3;
       expand_list(pattern, len, loc, pos, flags, mod, signature, par, macros, regex, nl1);
     }
-    else if (c == '-' && pattern[pos + 1] == '-' && pos + 3 < len && pattern[pos + 2] == '[')
+    else if (!posix && c == '-' && pattern[pos + 1] == '-' && pos + 3 < len && pattern[pos + 2] == '[')
     {
       bool nl1;
       // character class subtraction [a-z--[aeiou]]
@@ -967,10 +1000,12 @@ static void insert_list(const char *pattern, size_t len, size_t& pos, convert_fl
     if (negate)
       ++pos;
   }
+  // POSIX: within a bracket expression \ is an ordinary character and && || -- are not operators
+  bool posix = (flags & convert_flag::posix) != 0;
   while (pos + 1 < len)
   {
     int c = pattern[pos];
-    if (c == '\\')
+    if (c == '\\' && !posix)
     {
       ++pos;
       c = insert_escape(pattern, len, pos, flags, mod, ranges);
@@ -1002,7 +1037,7 @@ static void insert_list(const char *pattern, size_t len, size_t& pos, convert_fl
       pos += 4;
       pc = -1;
     }
-    else if (c == '|' && pattern[pos + 1] == '|' && pos + 3 < len && (pattern[pos + 2] == '[' || (pattern[pos + 2] == '{' && macros != NULL)))
+    else if (!posix && c == '|' && pattern[pos + 1] == '|' && pos + 3 < len && (pattern[pos + 2] == '[' || (pattern[pos + 2] == '{' && macros != NULL)))
     {
       // character class union [abc||[def]]
       if (range)
@@ -1011,7 +1046,7 @@ static void insert_list(const char *pattern, size_t len, size_t& pos, convert_fl
       merge_list(pattern, len, pos, flags, mod, ranges, macros);
       pc = -1;
     }
-    else if (c == '&' && pattern[pos + 1] == '&' && pos + 3 < len && (pattern[pos + 2] == '[' || (pattern[pos + 2] == '{' && macros != NULL)))
+    else if (!posix && c == '&' && pattern[pos + 1] == '&' && pos + 3 < len && (pattern[pos + 2] == '[' || (pattern[pos + 2] == '{' && macros != NULL)))
     {
       // character class intersection [a-z&&[^aeiou]]
       if (range)
@@ -1020,7 +1055,7 @@ static void insert_list(const char *pattern, size_t len, size_t& pos, convert_fl
       intersect_list(pattern, len, pos, flags, mod, ranges, macros);
       pc = -1;
     }
-    else if (c == '-' && pattern[pos + 1] == '-' && pos + 3 < len && (pattern[pos + 2] == '[' || (pattern[pos + 2] == '{' && macros != NULL)))
+    else if (!posix && c == '-' && pattern[pos + 1] == '-' && pos + 3 < len && (pattern[pos + 2] == '[' || (pattern[pos + 2] == '{' && macros != NULL)))
     {
       // character class subtraction [a-z--[aeiou]]
       if (range)
@@ -1465,6 +1500,9 @@ std::string convert(const char *pattern, const char *signature, convert_flag_typ
   bool anc = false;
   bool beg = true;
   bool bre = false;
+  bool anc_esc = false;
+  bool qnt = false; // posix: the previous token is a quantifier
+  bool qnt_next = false;
   size_t pos = 0;
   size_t loc = 0;
   size_t lev = 1;
@@ -1573,6 +1611,7 @@ std::string convert(const char *pattern, const char *signature, convert_flag_typ
       case '\\':
         if (pos + 1 >= len)
           throw regex_error(regex_error::invalid_escape, pattern, pos + 1);
+        anc_esc = anc;
         anc = false;
         c = pattern[++pos];
         if (c == 'Q')
@@ -1643,6 +1682,7 @@ std::string convert(const char *pattern, const char *signature, convert_flag_typ
           regex.append(&pattern[loc], pos - loc - 1);
           loc = pos;
           bre = true;
+          anc = anc_esc; // \+ \? \{ after an anchor see the anchor, as + ? { do in an ERE
           continue;
         }
         else
@@ -1843,12 +1883,18 @@ std::string convert(const char *pattern, const char *signature, convert_flag_typ
               beg = false;
             }
           }
-          else if (beg)
+          else if (beg && !((flags & convert_flag::posix) || ((flags & convert_flag::basic) && bre)))
           {
             throw regex_error(regex_error::empty_expression, pattern, pos);
           }
           else
           {
+            if (beg)
+            {
+              // POSIX: \(\) is a valid BRE, GNU grep: () and (a|) match the empty string
+              regex.append(&pattern[loc], pos - loc).append(EMPTY_REGEX);
+              loc = pos;
+            }
             if (lap == lev)
             {
               // lex lookahead: translate ) to ))
@@ -1874,7 +1920,13 @@ std::string convert(const char *pattern, const char *signature, convert_flag_typ
         else
         {
           if (beg)
-            throw regex_error(regex_error::empty_expression, pattern, pos);
+          {
+            if (!(flags & convert_flag::posix))
+              throw regex_error(regex_error::empty_expression, pattern, pos);
+            // GNU grep: an empty alternative as in |a and a||b matches the empty string
+            regex.append(&pattern[loc], pos - loc).append(EMPTY_REGEX);
+            loc = pos;
+          }
           if (lap == lev)
           {
             // lex lookahead: translate | to )|
@@ -1918,12 +1970,12 @@ std::string convert(const char *pattern, const char *signature, convert_flag_typ
           {
             if (!supports_escape(signature, 'b') || !supports_escape(signature, 'w') || !supports_modifier(signature, '<'))
               throw regex_error(regex_error::invalid_anchor, pattern, pos);
-            // translate \< to \b(?<=\w)
-            regex.append(&pattern[loc], pos - loc - 1).append("\\b(?<=\\w)");
+            // translate \> to \b(?<=\w)
+            regex.append(&pattern[loc], pos - loc).append("\\b(?<=\\w)");
           }
           else
           {
-            regex.append(&pattern[loc], pos - loc).append("\\<");
+            regex.append(&pattern[loc], pos - loc).append("\\>");
           }
           pos += 6;
           loc = pos + 1;
@@ -2050,16 +2102,43 @@ std::string convert(const char *pattern, const char *signature, convert_flag_typ
           }
           else
           {
+            // GNU grep -E: a { that does not start a valid interval is an ordinary character
+            bool posix = (flags & convert_flag::posix) != 0;
+            bool basic = (flags & convert_flag::basic) != 0;
+            size_t brc = pos;
+            if (posix && !basic && (anc || beg) && valid_interval(pattern, len, pos + 1))
+            {
+              // GNU grep -E: an interval with nothing to repeat is ignored, as in {1}a
+              while (pattern[pos] != '}')
+                ++pos;
+              regex.append(&pattern[loc], brc - loc);
+              loc = pos + 1;
+              break;
+            }
+            if (posix && (basic ? (anc || beg) : (anc || beg || !valid_interval(pattern, len, pos + 1))))
+            {
+              // GNU grep: \{ at the start of a BRE and a { in an ERE that is not an interval are ordinary characters
+              regex.append(&pattern[loc], pos - loc).append("\\{");
+              loc = pos + 1;
+              anc = false;
+              beg = false;
+              break;
+            }
             if (anc)
               throw regex_error(regex_error::invalid_syntax, pattern, pos);
             if (beg)
               throw regex_error(regex_error::empty_expression, pattern, pos);
             ++pos;
-            if (pos >= len || !std::isdigit(static_cast<unsigned char>(pattern[pos])))
+            if ((flags & convert_flag::posix) && pos < len && pattern[pos] == ',')
+            {
+              // GNU grep: {,n} is {0,n}
+              regex.append(&pattern[loc], pos - loc).push_back('0');
+              loc = pos;
+            }
+            else if (pos >= len || !std::isdigit(static_cast<unsigned char>(pattern[pos])))
               throw regex_error(regex_error::invalid_repeat, pattern, pos);
             char *s;
             size_t n = static_cast<size_t>(std::strtoul(&pattern[pos], &s, 10));
-            size_t brc = pos - 1;
             pos = s - pattern;
             if (pos + 1 < len && pattern[pos] == ',')
             {
@@ -2088,7 +2167,8 @@ std::string convert(const char *pattern, const char *signature, convert_flag_typ
               else
                 throw regex_error(regex_error::mismatched_braces, pattern, brc);
             }
-            if (pos + 1 < len && (pattern[pos + 1] == '?' || pattern[pos + 1] == '+') && !supports_escape(signature, pattern[pos + 1]))
+            qnt_next = true;
+            if (!posix && pos + 1 < len && (pattern[pos + 1] == '?' || pattern[pos + 1] == '+') && !supports_escape(signature, pattern[pos + 1]))
               throw regex_error(regex_error::invalid_quantifier, pattern, pos + 1);
           }
         }
@@ -2187,6 +2267,41 @@ std::string convert(const char *pattern, const char *signature, convert_flag_typ
         }
         // fall through
       case '*':
+        if ((beg || anc) && (flags & convert_flag::basic) && ((c == '*' && !bre) || (flags & convert_flag::posix)))
+        {
+          // POSIX BRE: * at the start of the RE, after \( and after ^ is an ordinary character, GNU grep: likewise \+ \?
+          regex.append(&pattern[loc], pos - loc).append("\\").push_back(static_cast<char>(c));
+          loc = pos + 1;
+          anc = false;
+          beg = false;
+          break;
+        }
+        if ((beg || anc) && (flags & convert_flag::posix))
+        {
+          // GNU grep -E: * + ? with nothing to repeat are ignored, as in *a (*a) a|*b, and a repeated
+          // ^ or $ is (^)* (^)? (^)+, so ^*a and ^?a match any a while ^+a is ^a
+          size_t end = pos;
+          if (anc && c != '+' && pos > loc && (pattern[pos - 1] == '^' || pattern[pos - 1] == '$'))
+          {
+            --end;
+            anc = false;
+            beg = true;
+          }
+          regex.append(&pattern[loc], end - loc);
+          loc = pos + 1;
+          break;
+        }
+        if (qnt && c != '*' && (flags & convert_flag::posix))
+        {
+          // GNU grep: a ? or + after a quantifier repeats it greedily, a+? is (a+)? not a lazy a+
+          regex.append(&pattern[loc], pos - loc).append(c == '?' ? "{0,1}" : "{1,}");
+          loc = pos + 1;
+          qnt_next = true;
+          break;
+        }
+        qnt_next = true;
+        if ((flags & convert_flag::posix) && pos + 1 < len && (pattern[pos + 1] == '?' || pattern[pos + 1] == '+' || (pattern[pos + 1] == '\\' && pos + 2 < len && (flags & convert_flag::basic) && (pattern[pos + 2] == '?' || pattern[pos + 2] == '+'))))
+          break; // the next ? or + is translated as a greedy quantifier
         if (anc)
           throw regex_error(regex_error::invalid_syntax, pattern, pos);
         if (beg)
@@ -2321,6 +2436,8 @@ std::string convert(const char *pattern, const char *signature, convert_flag_typ
         break;
     }
     bre = false;
+    qnt = qnt_next;
+    qnt_next = false;
     ++pos;
   }
   if (lev > 1)
