@@ -1,11 +1,11 @@
 # raliclo/ugrep: what this fork adds / 這個 fork 加了什麼
 
-Upstream [Genivia/ugrep](https://github.com/Genivia/ugrep), plus **two commits**
+Upstream [Genivia/ugrep](https://github.com/Genivia/ugrep), plus **three commits**
 on `develop` (the default branch): the build files with the BRE anchor fix,
-then the `reflex::Ranges` fix. Every other branch equals upstream's.
+the `reflex::Ranges` fix, then the ERE mid-pattern `^` fix. Every other branch equals upstream's.
 
-上游 Genivia/ugrep，加上 `develop`（預設分支）上的**兩個** commit：建置檔與 BRE 錨點修正，接著是
-`reflex::Ranges` 修正。其他分支都與上游相同。
+上游 Genivia/ugrep，加上 `develop`（預設分支）上的**三個** commit：建置檔與 BRE 錨點修正、
+`reflex::Ranges` 修正，接著是 ERE 樣式中段 `^` 的修正。其他分支都與上游相同。
 
 ## Source fixes / 原始碼修正
 
@@ -49,6 +49,24 @@ which is equivalent to at most one stored range. `tests/verify.sh` has six
 `ugrep -E 'a[A-Z]*PP'` 比對不到 `aXPP`（DFA cut 的 lookback 集合是 `A..O` 而不是 `A..Z`）。查找
 現在改用單點鍵 `[lo,lo]`，它最多只與一個已存範圍等價。`tests/verify.sh` 有六個 `-E` 案例；以 Apple
 clang 建置未修正的標頭時它們會失敗。
+
+### ERE `^` in the middle of a pattern / ERE 樣式中段的 `^`
+
+In an ERE, `^` is an anchor wherever it appears, so `a^b` can never match and
+`a*^b` matches only `b` at the start of a line (POSIX, GNU and BSD grep -E).
+ugrep's matchers test `^` against where the match started, so after `a` was
+consumed `^` still held: `a^b` matched `ab`. `lib/pattern.cpp` now drops every
+followpos edge from a position that consumes a non-newline character to a
+mid-pattern `^`; leading anchors and positions that may consume `\n` are left
+alone. Taken from the `^` part of 499973a on branch `gnu-grep-compatibility`,
+without that commit's grep-mode syntax changes. `tests/verify.sh` has four
+`-E` cases with GNU grep's counts; they fail against the unfixed tree.
+
+ERE 裡 `^` 在任何位置都是錨點，所以 `a^b` 永遠比對不到，`a*^b` 只比對行首的 `b`（POSIX、GNU 與
+BSD grep -E）。ugrep 的 matcher 以比對起點判斷 `^`，吃掉 `a` 之後 `^` 仍成立：`a^b` 會比對到
+`ab`。`lib/pattern.cpp` 現在刪除「從吃掉非換行字元的位置到樣式中段 `^`」的每條 followpos 邊；開頭的
+錨點與可能吃到 `\n` 的位置不動。取自 `gnu-grep-compatibility` 分支上 499973a 的 `^` 部分，不含該 commit
+的 grep 模式語法修改。`tests/verify.sh` 有四個 `-E` 案例，期望值是 GNU grep 的計數；對未修正的樹會失敗。
 
 ## Build files / 建置檔
 

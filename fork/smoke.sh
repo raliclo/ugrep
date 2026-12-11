@@ -64,4 +64,15 @@ got=$( { printf 'aXPP\n' | "$UG" -cE 'a[A-Z]*PP' || [ $? -eq 1 ]; } | tr -d '\r'
 if [ "$got" = 1 ]; then echo "ok   ERE 'a[A-Z]*PP' on aXPP: 1"
 else echo "FAIL ERE 'a[A-Z]*PP' on aXPP: $got, expected 1"; fail=1; fi
 
+# ERE ^ in the middle of a pattern never holds after a character was consumed
+# (third fork commit): counted against grep -E on the same lines.
+# ERE 樣式中段的 ^ 在吃掉字元之後永不成立（fork 第三個 commit）：對同樣的行與 grep -E 比對計數。
+printf 'ab\na^b\nb\n' > "$W/caret.txt"
+for pat in 'a^b' 'a*^b' '^b'; do
+    want=$( { LC_ALL=C grep -cE "$pat" "$W/caret.txt" || [ $? -eq 1 ]; } | tr -d '\r')
+    got=$( { "$UG" -cE "$pat" "$W/caret.txt" || [ $? -eq 1 ]; } | tr -d '\r')
+    if [ "$want" = "$got" ]; then echo "ok   ERE '$pat': $got"
+    else echo "FAIL ERE '$pat': ugrep $got, grep $want"; fail=1; fi
+done
+
 exit $fail

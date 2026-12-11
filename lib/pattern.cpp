@@ -953,6 +953,7 @@ void Pattern::parse(
     update_modified(ModConst::m, modifiers, 0, len);
   if (opt_.s)
     update_modified(ModConst::s, modifiers, 0, len);
+  trim_bol_after_consume(followpos, modifiers);
   pms_ = timer_elapsed(t);
 #ifdef DEBUG
   DBGLOGN("startpos = {");
@@ -970,6 +971,66 @@ void Pattern::parse(
   }
 #endif
   DBGLOG("END parse()");
+}
+
+/// True when the position at loc always consumes one character that is not a newline.
+bool Pattern::consumes_non_newline(Location loc, const Mods modifiers) const
+{
+  Char c = at(loc);
+  if (is_modified(ModConst::q, modifiers, loc))
+    return c != '\n';
+  switch (c)
+  {
+    case '\0':
+    case '\n':
+    case '^':
+    case '$':
+    case '(':
+    case ')':
+    case '|':
+    case '*':
+    case '+':
+    case '?':
+    case '{':
+    case '}':
+      return false;
+    case '.':
+      return !is_modified(ModConst::s, modifiers, loc);
+    case '[':
+      {
+        Chars chars;
+        compile_list(loc + 1, chars, modifiers);
+        return chars.any() && !chars.contains('\n');
+      }
+  }
+  if (c == opt_.e)
+  {
+    // only an escaped punctuation character is certainly a literal, e.g. \. \^ \$ (\n \s \x0a \p{..} may match a newline)
+    Char e = at(loc + 1);
+    return e != '\0' && e < 0x80 && std::ispunct(e);
+  }
+  return true;
+}
+
+/// A ^ anchor holds only where nothing has been consumed since the begin of the line, yet the
+/// matchers test ^ against where the match started. Drop every edge from a position that
+/// consumes a non-newline character to a ^ anchor, so a^b, a*^b and x?^a cannot match ab, ab
+/// and xa: in a POSIX ERE ^ is an anchor wherever it appears (GNU grep -E agrees).
+void Pattern::trim_bol_after_consume(Follow& followpos, const Mods modifiers) const
+{
+  for (Follow::iterator fp = followpos.begin(); fp != followpos.end(); ++fp)
+  {
+    if (fp->first.accept() || !consumes_non_newline(fp->first.loc(), modifiers))
+      continue;
+    Positions& follow = fp->second;
+    for (Positions::iterator p = follow.begin(); p != follow.end(); )
+    {
+      if (!p->accept() && !p->anchor() && at(p->loc()) == '^' && !is_modified(ModConst::q, modifiers, p->loc()))
+        p = follow.erase(p);
+      else
+        ++p;
+    }
+  }
 }
 
 void Pattern::parse1(

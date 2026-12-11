@@ -523,6 +523,16 @@ for T in 'a[A-Z]*PP aXPP' 'a[B-Z]*PP aXPP' 'a[A-Z]*PP aXYPP' 'ab[A-Z]*SKIPPED ab
   N=`printf '%s\n' "${T#* }" | $UGREP -E -c "$PAT"`
   [ "$N" == "1" ] || ERR "-E -c '$PAT' on '${T#* }' expected 1 got $N"
 done
+
+# ERE: ^ is an anchor wherever it appears, it never holds after a character
+# was consumed on the line (the matchers tested it against the match start);
+# expected counts are GNU grep 3.12's
+for T in 'a^b 0' 'a*^b 1' 'x?^a 7' '(^a)+ 7' ; do
+  PAT="${T% *}"
+  printf .
+  N=`printf 'ab\na^b\nb\nxa\n*a\n+a\n?a\n{1}a\na{\na{x}\n\\\\\nn\n.\naa\naaa\nabab\n' | $UGREP -E -c "$PAT"`
+  [ "$N" == "${T#* }" ] || ERR "-E -c '$PAT' expected ${T#* } got $N"
+done
  
 # optional: verify SIMD, PM-4, Bitap, and Bloom filter optimizations
 # a=

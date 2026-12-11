@@ -1203,6 +1203,12 @@ class Pattern {
       Location    loc,
       Chars&      chars,
       const Mods  modifiers) const;
+  bool consumes_non_newline(
+      Location    loc,
+      const Mods  modifiers) const;
+  void trim_bol_after_consume(
+      Follow&     followpos,
+      const Mods  modifiers) const;
   void posix(
       size_t index,
       Chars& chars) const;
