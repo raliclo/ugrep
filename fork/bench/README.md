@@ -97,6 +97,23 @@ MISMATCH and the script exits 1.
 （這裡第一次就這樣把 ugrep 量成 212 MB 只要 5 ms）。每個案例各工具印出的行數必須相同，否則標為
 MISMATCH，腳本以 1 結束。
 
+## File vs null device / 檔案 vs null 裝置
+
+`--sink both` times every case twice per tool: output to a file, and output
+to the null device (`/dev/null`, `NUL` on Windows), as a benchmark written with
+`> /dev/null` would run it. CI runs it as a second job per platform
+(`<platform> both`, 3 runs). Line counts and MISMATCH come from the file runs;
+nothing can be counted on the null device. On the local Mac (Apple M4, full
+corpus), GNU grep and ugrep took about 3 ms on `/dev/null` for any case with a
+match, against 26 ms to 1 s to a file, while BSD grep took the same time
+either way.
+
+`--sink both` 讓每個工具的每個案例跑兩種：輸出到檔案，以及輸出到 null 裝置（`/dev/null`，
+Windows 上是 `NUL`），也就是寫 `> /dev/null` 的 benchmark 的跑法。CI 在每個平台另開一個工作跑它
+（`<platform> both`，3 次）。行數與 MISMATCH 只看輸出到檔案的那幾次：null 裝置上數不到東西。在本機
+Mac（Apple M4、完整語料）上，只要有命中，GNU grep 與 ugrep 輸出到 `/dev/null` 都約 3 毫秒，輸出到
+檔案則是 26 毫秒到 1 秒；BSD grep 兩種時間相同。
+
 ## What the machine section records / 機器資訊記錄了什麼
 
 CPU model, physical and logical cores, memory, OS and kernel, GitHub runner

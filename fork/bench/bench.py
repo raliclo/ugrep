@@ -2,12 +2,22 @@
 """fork/bench/bench.py -- time ugrep, GNU grep and BSD grep on one corpus.
 
     python3 -I fork/bench/bench.py --corpus FILE --tool NAME=PATH [--tool ...]
-                                   [--select-string PWSH]
+                                   [--select-string PWSH] [--sink file|both]
                                    [--runs 5] [--json OUT.json] [--md OUT.md]
 
 --select-string also times PowerShell's Select-String on the same searches,
 written in its own syntax (see CASES); pwsh starts once per run, and the report
 gives that startup cost by itself.
+--sink both times every case twice per tool: output to a file, and output to
+the null device (/dev/null, NUL on Windows), the way a benchmark that writes
+"> /dev/null" would run it. GNU grep and ugrep notice a /dev/null stdout and
+stop at the first match, so the two columns show how far such a benchmark is
+off. Line counts, and MISMATCH, come from the file runs only: nothing can be
+counted on the null device.
+--sink both 讓每個工具的每個案例跑兩種：輸出到檔案，以及輸出到 null 裝置（/dev/null，
+Windows 上是 NUL），也就是一個寫 "> /dev/null" 的 benchmark 的跑法。GNU grep 與 ugrep 會察覺
+stdout 是 /dev/null 而在第一個命中就停，所以兩欄並列就看得出那種 benchmark 偏差多少。行數與
+MISMATCH 只看輸出到檔案的那幾次：null 裝置上數不到任何東西。
 --select-string 另外以 PowerShell 的 Select-String 計時同樣的搜尋（以它自己的語法寫成，見
 CASES）；每次執行都會啟動一次 pwsh，報告另列單獨的啟動成本。
 
@@ -91,9 +101,12 @@ def select_string_cmd(pwsh, spec, corpus, out_path):
         body = "foreach ($m in (%s -AllMatches)) { foreach ($x in $m.Matches) { $w.WriteLine($x.Value) } }" % ss
     else:
         body = "foreach ($l in (%s -Raw)) { $w.WriteLine($l) }" % ss
+    # out_path None: the null sink, a writer on Stream.Null
+    # out_path 為 None：null sink，寫入 Stream.Null 的 writer
+    target = "[IO.Stream]::Null" if out_path is None else "%s, $false" % ps_quote(out_path)
     script = ("$ProgressPreference='SilentlyContinue'; "
-              "$w = [IO.StreamWriter]::new(%s, $false, [Text.UTF8Encoding]::new($false), 1MB); "
-              "try { %s } finally { $w.Close() }" % (ps_quote(out_path), body))
+              "$w = [IO.StreamWriter]::new(%s, [Text.UTF8Encoding]::new($false), 1MB); "
+              "try { %s } finally { $w.Close() }" % (target, body))
     return [pwsh, "-NoProfile", "-NonInteractive", "-Command", script]
 
 def run(cmd, out_path, env, writes_itself=False):
@@ -114,6 +127,17 @@ def run(cmd, out_path, env, writes_itself=False):
     with open(out_path, "rb") as f:
         lines = sum(1 for _ in f)
     return dt, lines
+
+
+def run_null(cmd, env):
+    """Time cmd with stdout on the null device itself, as "> /dev/null" does."""
+    with open(os.devnull, "wb") as out:
+        t = time.perf_counter()
+        p = subprocess.run(cmd, stdout=out, stderr=subprocess.PIPE, env=env)
+        dt = time.perf_counter() - t
+    if p.returncode not in (0, 1):
+        raise RuntimeError("%s exited %d: %s" % (" ".join(cmd), p.returncode, p.stderr.decode(errors="replace").strip()))
+    return dt
 
 
 def sh(cmd):
@@ -215,6 +239,8 @@ def main():
     ap.add_argument("--locale", default=None, help="LC_ALL for every tool (default: keep the environment)")
     ap.add_argument("--title", default=None, help="report heading (default: system and architecture)")
     ap.add_argument("--json")
+    ap.add_argument("--sink", choices=("file", "both"), default="file",
+                    help="both: also time each case with output on the null device")
     ap.add_argument("--md")
     a = ap.parse_args()
 
@@ -271,6 +297,11 @@ def main():
                     times.append(dt)
                     lines = n
                 row["tools"][name] = {"min_s": round(min(times), 4), "median_s": round(statistics.median(times), 4), "lines": lines}
+                if a.sink == "both":
+                    ncmd = select_string_cmd(path, spec, a.corpus, None) if own else cmd
+                    run_null(ncmd, env)
+                    nt = [run_null(ncmd, env) for _ in range(a.runs)]
+                    row["tools"][name].update(null_min_s=round(min(nt), 4), null_median_s=round(statistics.median(nt), 4))
             counts = {v["lines"] for v in row["tools"].values()}
             row["agree"] = len(counts) == 1
             mismatches += not row["agree"]
@@ -279,7 +310,7 @@ def main():
                                   "" if row["agree"] else "  MISMATCH %s" % {n: row["tools"][n]["lines"] for n, _ in tools}),
                   file=sys.stderr)
 
-    report = {"machine": machine, "corpus": corpus, "versions": versions, "runs": a.runs, "results": results}
+    report = {"machine": machine, "corpus": corpus, "versions": versions, "runs": a.runs, "sink": a.sink, "results": results}
     if startup is not None:
         report["pwsh_startup_s"] = startup
     if a.json:
@@ -304,12 +335,21 @@ def main():
             L.append("| pwsh startup, included in every select-string time | %.3f s |" % startup)
         L.append("| Date (UTC) | %s |" % machine["date_utc"])
         L.append("")
-        L.append("Median of %d runs after one warm-up, seconds (output lines in parentheses)." % a.runs)
+        both = a.sink == "both"
+        if both:
+            L.append("Median of %d runs after one warm-up, seconds: output to a file, then to %s "
+                     "(output lines, counted from the file, in parentheses)." % (a.runs, os.devnull))
+        else:
+            L.append("Median of %d runs after one warm-up, seconds (output lines in parentheses)." % a.runs)
         L.append("")
-        L.append("| Case | Arguments | " + " | ".join(names) + " |")
-        L.append("|---|---|" + "---|" * len(names))
+        heads = ["%s file | %s null" % (n, n) for n in names] if both else names
+        L.append("| Case | Arguments | " + " | ".join(heads) + " |")
+        L.append("|---|---|" + "---|" * (len(names) * (2 if both else 1)))
         for r in results:
-            cells = ["%.3f (%d)" % (r["tools"][n]["median_s"], r["tools"][n]["lines"]) for n in names]
+            if both:
+                cells = ["%.3f (%d) | %.3f" % (r["tools"][n]["median_s"], r["tools"][n]["lines"], r["tools"][n]["null_median_s"]) for n in names]
+            else:
+                cells = ["%.3f (%d)" % (r["tools"][n]["median_s"], r["tools"][n]["lines"]) for n in names]
             L.append("| %s%s | `%s` | %s |" % (r["case"], "" if r["agree"] else " **MISMATCH**",
                                               " ".join(r["args"]).replace("|", "\\|"), " | ".join(cells)))
         L.append("")

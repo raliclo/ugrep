@@ -16,6 +16,14 @@
 # /usr/bin/grep；這裡用到的套件管理器（apt、Homebrew、Scoop、winget）都沒有提供 Linux 或
 # Windows 版，所以那些欄位是空的，而不是拿別的東西頂替。Windows 上另外計時 PowerShell 內建的
 # Select-String：那是 Windows 使用者不裝任何東西就有的工具。
+#
+# Each platform runs twice. "file" is the benchmark: output to a file. "sink"
+# times every case with output to a file and to the null device (/dev/null,
+# NUL), to show how far a benchmark written with "> /dev/null" is off: GNU grep
+# and ugrep stop at the first match when stdout is /dev/null.
+# 每個平台跑兩個工作。"file" 是基準測試本身：輸出到檔案。"sink" 讓每個案例分別輸出到檔案與 null
+# 裝置（/dev/null、NUL），顯示一個寫 "> /dev/null" 的 benchmark 偏差多少：stdout 是 /dev/null
+# 時 GNU grep 與 ugrep 在第一個命中就停。
 name: fork-bench
 
 on:
@@ -47,11 +55,13 @@ env:
 
 jobs:
   bench:
-    name: ${{ matrix.platform }}
+    name: ${{ matrix.platform }} ${{ matrix.sink }}
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
+        platform: [linux-x86_64, linux-aarch64, macos-x86_64, macos-arm64, windows-x86_64, windows-arm64]
+        sink: [file, both]
         include:
           - { platform: linux-x86_64,   runner: ubuntu-24.04 }
           - { platform: linux-aarch64,  runner: ubuntu-24.04-arm }
@@ -151,14 +161,23 @@ jobs:
             macOS) loc=(--locale en_US.UTF-8) ;;
           esac
           mkdir -p report
-          "$PY" -I fork/bench/bench.py --corpus "bench/$CORPUS_TAG/app.log" "${tools[@]}" "${loc[@]}" --runs 5 --title "${{ matrix.platform }} (${{ matrix.runner }})" \
-            --json "report/${{ matrix.platform }}.json" --md "report/${{ matrix.platform }}.md"
-          cat "report/${{ matrix.platform }}.md" >> "$GITHUB_STEP_SUMMARY"
+          # sink=both runs every case twice per tool, so 3 runs instead of 5
+          # sink=both 每個案例每個工具跑兩種，所以跑 3 次而不是 5 次
+          if [ "${{ matrix.sink }}" = both ]; then
+            name="${{ matrix.platform }}-sink"; extra=(--sink both --runs 3)
+            title="${{ matrix.platform }} (${{ matrix.runner }}): file vs null device"
+          else
+            name="${{ matrix.platform }}"; extra=(--runs 5)
+            title="${{ matrix.platform }} (${{ matrix.runner }})"
+          fi
+          "$PY" -I fork/bench/bench.py --corpus "bench/$CORPUS_TAG/app.log" "${tools[@]}" "${loc[@]}" "${extra[@]}" --title "$title" \
+            --json "report/$name.json" --md "report/$name.md"
+          cat "report/$name.md" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: bench-${{ matrix.platform }}
+          name: bench-${{ matrix.platform }}-${{ matrix.sink }}
           path: report/
           if-no-files-found: error
 
@@ -180,7 +199,10 @@ jobs:
           {
             echo "# ugrep vs GNU grep vs BSD grep (${GITHUB_SHA::12})"
             echo
-            for f in report/*.md; do cat "$f"; echo; done
+            for f in report/*.md; do case "$f" in *-sink.md) ;; *) cat "$f"; echo ;; esac; done
+            echo "# Output to a file vs to the null device / 輸出到檔案 vs 輸出到 null 裝置"
+            echo
+            for f in report/*-sink.md; do cat "$f"; echo; done
           } > "$RUNNER_TEMP/README.md"
           mv "$RUNNER_TEMP/README.md" report/README.md
           cat report/README.md >> "$GITHUB_STEP_SUMMARY"
