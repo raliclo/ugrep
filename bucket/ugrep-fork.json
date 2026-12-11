@@ -1,5 +1,5 @@
 {
-    "version": "7.8.5-fork.5",
+    "version": "7.8.5-fork.6",
     "description": "Ultra fast grep (raliclo fork: POSIX/GNU grep syntax in grep mode, ^ never matches mid-line)",
     "homepage": "https://github.com/raliclo/ugrep",
     "license": "BSD-3-Clause",
@@ -10,14 +10,14 @@
     ],
     "architecture": {
         "64bit": {
-            "url": "https://github.com/raliclo/ugrep/releases/download/v7.8.5-fork.5/ugrep-7.8.5-fork.5-windows-x86_64.zip",
-            "hash": "80dad2cd7084e3490f6b881d515e1982b38ec45d1250d22eacbd89bbe4cb655d",
-            "extract_dir": "ugrep-7.8.5-fork.5-windows-x86_64"
+            "url": "https://github.com/raliclo/ugrep/releases/download/v7.8.5-fork.6/ugrep-7.8.5-fork.6-windows-x86_64.zip",
+            "hash": "80d1da7914e07c3171cffb0f413f44b9017760245c9c800c86fcb830b17998d7",
+            "extract_dir": "ugrep-7.8.5-fork.6-windows-x86_64"
         },
         "arm64": {
-            "url": "https://github.com/raliclo/ugrep/releases/download/v7.8.5-fork.5/ugrep-7.8.5-fork.5-windows-arm64.zip",
-            "hash": "569205ccd7b50c343c4a6a70a28f07d32c1dcb27bf529df7cee00c03002aceeb",
-            "extract_dir": "ugrep-7.8.5-fork.5-windows-arm64"
+            "url": "https://github.com/raliclo/ugrep/releases/download/v7.8.5-fork.6/ugrep-7.8.5-fork.6-windows-arm64.zip",
+            "hash": "bb5f9b4e6813627576b82043357eeb7a3676fd74de8adebe05f54490dd783e80",
+            "extract_dir": "ugrep-7.8.5-fork.6-windows-arm64"
         }
     },
     "bin": [
