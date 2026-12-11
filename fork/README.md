@@ -1,11 +1,17 @@
 # raliclo/ugrep: what this fork adds / 這個 fork 加了什麼
 
-Upstream [Genivia/ugrep](https://github.com/Genivia/ugrep), plus **three commits**
-on `develop` (the default branch): the build files with the BRE anchor fix,
-the `reflex::Ranges` fix, then the ERE mid-pattern `^` fix. Every other branch equals upstream's.
+Upstream [Genivia/ugrep](https://github.com/Genivia/ugrep), plus a few commits on
+`develop` (the default branch); `git log v7.8.5..develop` lists them. In order:
+the build files with the BRE anchor fix; the `reflex::Ranges` fix; the ERE
+mid-pattern `^` fix; POSIX and GNU grep syntax in grep mode; the benchmark
+(`fork/bench/`); CI on Node.js 24 with pinned actions. Each fix is its own
+commit, so one can be dropped on rebase if upstream fixes it. Every other
+branch equals upstream's.
 
-上游 Genivia/ugrep，加上 `develop`（預設分支）上的**三個** commit：建置檔與 BRE 錨點修正、
-`reflex::Ranges` 修正，接著是 ERE 樣式中段 `^` 的修正。其他分支都與上游相同。
+上游 Genivia/ugrep，加上 `develop`（預設分支）上的少數幾個 commit；`git log v7.8.5..develop` 會列出。
+依序是：建置檔與 BRE 錨點修正；`reflex::Ranges` 修正；ERE 樣式中段 `^` 的修正；grep 模式的 POSIX 與
+GNU grep 語法；基準測試（`fork/bench/`）；CI 改用 Node.js 24 並釘住 action。每個修正各自一個 commit，
+上游若修好其中一個，rebase 時可以單獨拿掉。其他分支都與上游相同。
 
 ## Source fixes / 原始碼修正
 

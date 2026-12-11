@@ -1,21 +1,17 @@
 # Fork CI: build, test and package ugrep on Linux, macOS and Windows, each on
 # x86_64 and arm64 runners, then publish the binaries as release
 # vX.Y.Z-fork.N, X.Y.Z being the latest upstream tag (publish.zsh). A tree
-# already released is built and tested but not published again. Publishes
-# from the fork's develop branch only (gnu-grep-compatibility is built and
-# tested, not published);
-# upstream's own workflows are disabled in this fork's settings, not edited,
-# so this branch stays upstream + one commit.
+# already released is built and tested but not published again. Runs on the
+# fork's develop branch only; upstream's own workflows are disabled in this
+# fork's settings, not edited, so develop stays upstream + our few commits.
 # Fork CI：在 Linux、macOS、Windows 的 x86_64 與 arm64 runner 上建置、測試並打包 ugrep，再把
-# 執行檔發布為最新上游 tag 的 release（publish.zsh）。只從 fork 的 develop 分支發布（gnu-grep-compatibility 只建置與測試）；上游自己的
-# workflow 是在本 fork 的設定裡停用，而不是改檔，讓這個分支維持「上游 + 一個 commit」。
+# 執行檔發布為 release vX.Y.Z-fork.N（publish.zsh）；已發布過的 tree 只建置與測試。只在 fork 的 develop
+# 分支執行；上游自己的 workflow 是在本 fork 的設定裡停用，而不是改檔，讓 develop 維持「上游 + 我們少數幾個 commit」。
 name: fork-release
 
 on:
   push:
-    # gnu-grep-compatibility is built and tested here too; only develop publishes (see the publish job)
-    # gnu-grep-compatibility 也在這裡建置與測試；只有 develop 會發布（見 publish 工作）
-    branches: [develop, gnu-grep-compatibility]
+    branches: [develop]
   workflow_dispatch:
 
 permissions:

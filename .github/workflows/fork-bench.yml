@@ -16,8 +16,12 @@
 name: fork-bench
 
 on:
+  # develop only, and only when the matcher, the build or the benchmark changes:
+  # a run takes six runners (macos-x86_64 about 35 minutes). Never publishes.
+  # 只在 develop，且只在 matcher、建置或基準測試本身改變時執行：一次要六台 runner
+  # （macos-x86_64 約 35 分鐘）。從不發布。
   push:
-    branches: [gnu-grep-compatibility]
+    branches: [develop]
     paths:
       - 'fork/bench/**'
       - 'fork/build_*'
