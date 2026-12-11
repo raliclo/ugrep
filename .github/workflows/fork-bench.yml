@@ -41,6 +41,14 @@ on:
       - 'include/**'
       - 'src/**'
       - '.github/workflows/fork-bench.yml'
+      # The write-up of past runs measures nothing; changing it must not
+      # start another run. A "!" pattern after the ones above excludes it
+      # (GitHub refuses paths and paths-ignore on the same event).
+      # 過去執行的整理文件本身不量任何東西，改它不應再觸發一次執行。寫在上面那些之後的 "!"
+      # 樣式會把它排除（GitHub 不允許同一個事件同時用 paths 與 paths-ignore）。
+      - '!fork/bench/FINDINGS.md'
+      - '!fork/bench/README.md'
+      - '!fork/bench/results/**'
   workflow_dispatch:
 
 permissions:
