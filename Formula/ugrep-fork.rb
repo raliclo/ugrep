@@ -13,9 +13,9 @@
 class UgrepFork < Formula
   desc "Ultra fast grep (raliclo fork: POSIX/GNU grep syntax in grep mode)"
   homepage "https://github.com/raliclo/ugrep"
-  url "https://github.com/raliclo/ugrep/archive/refs/tags/v7.8.5-fork.6.tar.gz"
-  version "7.8.5-fork.6"
-  sha256 "e6b83bd2e052fd74a89d2112dc79b174c12f783ea06ef8dbeef8ef825e80761d"
+  url "https://github.com/raliclo/ugrep/archive/refs/tags/v7.8.5-fork.7.tar.gz"
+  version "7.8.5-fork.7"
+  sha256 "c1a5f2f7cebdac51102633bfdf60289c3344c2e14145c3c3dbfcf8f2a26b933f"
   license "BSD-3-Clause"
   head "https://github.com/raliclo/ugrep.git", branch: "develop"
 

@@ -104,7 +104,11 @@ jobs:
             @{ args = @('-E', '-c', 'a^b', 't.txt');        want = '0' },
             @{ args = @('--grep', '-c', '[\]', 't.txt');    want = '1' },
             @{ args = @('--grep', '-E', '-c', 'a{', 't.txt'); want = '0' },
-            @{ args = @('-c', 'Hello', 't.txt');            want = '1' }
+            @{ args = @('-c', 'Hello', 't.txt');            want = '1' },
+            # PCRE2 (since fork.7): -P, and a grep-mode back-reference
+            # PCRE2（fork.7 起）：-P，以及 grep 模式的回溯參照
+            @{ args = @('-P', '-c', 'H\w+o', 't.txt');      want = '1' },
+            @{ args = @('--grep', '-G', '-c', '\(ab\)\1', 't.txt'); want = '1' }
           )
           $bad = 0
           foreach ($c in $checks) {
