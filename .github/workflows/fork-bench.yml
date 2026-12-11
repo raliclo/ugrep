@@ -166,11 +166,14 @@ jobs:
       - name: Report / 報告
         run: |
           set -euo pipefail
+          # written outside report/ first: report/*.md must not read the file it is writing
+          # 先寫在 report/ 之外：report/*.md 不能讀到正在寫的那個檔
           {
             echo "# ugrep vs GNU grep vs BSD grep (${GITHUB_SHA::12})"
             echo
             for f in report/*.md; do cat "$f"; echo; done
-          } > report/README.md
+          } > "$RUNNER_TEMP/README.md"
+          mv "$RUNNER_TEMP/README.md" report/README.md
           cat report/README.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
