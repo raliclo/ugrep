@@ -122,21 +122,49 @@ def run(cmd, out_path, env, writes_itself=False):
             t = time.perf_counter()
             p = subprocess.run(cmd, stdout=out, stderr=subprocess.PIPE, env=env)
             dt = time.perf_counter() - t
-    if p.returncode not in (0, 1):
+    check_exit(cmd, p, writes_itself)
+    return dt, output_digest(out_path)
+
+
+def check_exit(cmd, p, is_pwsh):
+    # grep exits 1 for "no match"; pwsh -Command exits 1 when the script failed
+    # grep 以 1 表示「沒有命中」；pwsh -Command 以 1 表示腳本失敗
+    if p.returncode not in ((0,) if is_pwsh else (0, 1)):
         raise RuntimeError("%s exited %d: %s" % (" ".join(cmd), p.returncode, p.stderr.decode(errors="replace").strip()))
-    with open(out_path, "rb") as f:
-        lines = sum(1 for _ in f)
-    return dt, lines
 
 
-def run_null(cmd, env):
+def output_digest(path):
+    """(lines, sha256) of the output with CRLF read as LF.
+
+    The tools must print the same text, not only the same number of lines:
+    every -c prints one line, whatever the count in it. CRLF is folded
+    because StreamWriter.WriteLine on Windows ends lines with it.
+    各工具必須印出相同的文字，而不只是相同的行數：每個 -c 都只印一行，不論裡面的數字是多少。
+    CRLF 視同 LF，因為 Windows 上 StreamWriter.WriteLine 以它結尾。
+    """
+    h = hashlib.sha256()
+    lines = 0
+    carry = b""
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            b = carry + b
+            carry = b"\r" if b.endswith(b"\r") else b""
+            if carry:
+                b = b[:-1]
+            b = b.replace(b"\r\n", b"\n")
+            lines += b.count(b"\n")
+            h.update(b)
+    h.update(carry)
+    return lines, h.hexdigest()
+
+
+def run_null(cmd, env, is_pwsh=False):
     """Time cmd with stdout on the null device itself, as "> /dev/null" does."""
     with open(os.devnull, "wb") as out:
         t = time.perf_counter()
         p = subprocess.run(cmd, stdout=out, stderr=subprocess.PIPE, env=env)
         dt = time.perf_counter() - t
-    if p.returncode not in (0, 1):
-        raise RuntimeError("%s exited %d: %s" % (" ".join(cmd), p.returncode, p.stderr.decode(errors="replace").strip()))
+    check_exit(cmd, p, is_pwsh)
     return dt
 
 
@@ -291,23 +319,26 @@ def main():
                 own = name == SELECT_STRING
                 cmd = select_string_cmd(path, spec, a.corpus, out_path) if own else [path] + args + [a.corpus]
                 run(cmd, out_path, env, own)  # warm-up: the corpus is read from the page cache afterwards
-                times, lines = [], None
+                times, digests = [], set()
                 for _ in range(a.runs):
-                    dt, n = run(cmd, out_path, env, own)
+                    dt, (lines, digest) = run(cmd, out_path, env, own)
                     times.append(dt)
-                    lines = n
-                row["tools"][name] = {"min_s": round(min(times), 4), "median_s": round(statistics.median(times), 4), "lines": lines}
+                    digests.add(digest)
+                # a tool that prints different text on different runs disagrees with itself
+                # 同一工具不同次執行印出不同文字，就是與自己不一致
+                row["tools"][name] = {"min_s": round(min(times), 4), "median_s": round(statistics.median(times), 4),
+                                      "lines": lines, "sha256": digest if len(digests) == 1 else "unstable"}
                 if a.sink == "both":
                     ncmd = select_string_cmd(path, spec, a.corpus, None) if own else cmd
-                    run_null(ncmd, env)
-                    nt = [run_null(ncmd, env) for _ in range(a.runs)]
+                    run_null(ncmd, env, own)
+                    nt = [run_null(ncmd, env, own) for _ in range(a.runs)]
                     row["tools"][name].update(null_min_s=round(min(nt), 4), null_median_s=round(statistics.median(nt), 4))
-            counts = {v["lines"] for v in row["tools"].values()}
-            row["agree"] = len(counts) == 1
+            outputs = {v["sha256"] for v in row["tools"].values()}
+            row["agree"] = len(outputs) == 1 and "unstable" not in outputs
             mismatches += not row["agree"]
             results.append(row)
             print("%-22s %s%s" % (label, "  ".join("%s %.3fs" % (n, row["tools"][n]["median_s"]) for n, _ in tools),
-                                  "" if row["agree"] else "  MISMATCH %s" % {n: row["tools"][n]["lines"] for n, _ in tools}),
+                                  "" if row["agree"] else "  MISMATCH %s" % {n: "%d lines %s" % (row["tools"][n]["lines"], row["tools"][n]["sha256"][:12]) for n, _ in tools}),
                   file=sys.stderr)
 
     report = {"machine": machine, "corpus": corpus, "versions": versions, "runs": a.runs, "sink": a.sink, "results": results}
@@ -340,7 +371,7 @@ def main():
             L.append("Median of %d runs after one warm-up, seconds: output to a file, then to %s "
                      "(output lines, counted from the file, in parentheses)." % (a.runs, os.devnull))
         else:
-            L.append("Median of %d runs after one warm-up, seconds (output lines in parentheses)." % a.runs)
+            L.append("Median of %d runs after one warm-up, seconds (output lines in parentheses; every tool printed the same text unless MISMATCH)." % a.runs)
         L.append("")
         heads = ["%s file | %s null" % (n, n) for n in names] if both else names
         L.append("| Case | Arguments | " + " | ".join(heads) + " |")
