@@ -39,13 +39,15 @@ are therefore for the same answer.
 - The largest gap is `-w`: 3.2x to 6.7x outside Windows arm64.
 - Windows arm64 is an outlier: GNU grep took about 1.7 s even with no match
   on that runner, but 0.46 s on the Cobalt 100 runner of the same run's other
-  job. The cause was not investigated; treat that row as one observation.
+  job. Section 7 shows the same split in a second run, so it follows the CPU
+  (Cobalt 200), not the run; the cause inside GNU grep was not investigated.
 
 - ugrep 除了一個案例外都比較快：`-v status=200`（印出不含某個常見字串的 1% 行），在 Linux 與
   Intel macOS 上 GNU grep 較快。
 - 差距最大的是 `-w`：Windows arm64 以外為 3.2 倍到 6.7 倍。
 - Windows arm64 是離群值：在那台 runner 上 GNU grep 即使沒有命中也要約 1.7 秒，而同一次執行中
-  另一個工作的 Cobalt 100 runner 上只要 0.46 秒。原因未查；那一列只當作一次觀察。
+  另一個工作的 Cobalt 100 runner 上只要 0.46 秒。第 7 節在第二次執行中看到同樣的分歧，所以它跟著
+  CPU（Cobalt 200）走，而不是跟著某次執行；GNU grep 內部的原因未查。
 
 ## 3. BSD grep (macOS) / BSD grep（macOS）
 
@@ -120,3 +122,46 @@ reports, check the machine table first.
 本次執行中，同一平台的兩個工作落在不同 CPU 上：linux-x86_64 是 Xeon Platinum 8573C 與 EPYC
 9V74，windows-x86_64 是 EPYC 9V45 與 EPYC 7763，windows-arm64 是 Cobalt 200 與 Cobalt 100。請在
 同一份報告內比較工具，那裡機器相同；跨報告比較之前，先看機器資訊表。
+
+## 7. Second run / 第二次執行
+
+fork-bench run
+[48836420840](https://github.com/raliclo/ugrep/actions/runs/48836420840)
+(commit `2f70123`, same corpus and code; full report
+[`results/ci-48836420840.md`](results/ci-48836420840.md)). Two of its jobs
+were rerun after runner failures (one lost contact with the server, one was
+never given a runner); the numbers are from the reruns. Every tool again
+printed the same text in every case.
+
+| Platform | CPU (main job) | GNU grep / ugrep | other tool / ugrep | first run |
+|---|---|---|---|---|
+| linux-x86_64 | Xeon 6975P-C | 1.8x (0.8x `-v` .. 5.1x `-w`) | | 1.8x |
+| linux-aarch64 | Neoverse-N2 | 1.7x (0.7x .. 4.0x) | | 1.6x |
+| macos-arm64 | Apple M1 (virtual) | 2.2x (1.1x .. 5.4x) | BSD 18.1x | 1.9x, BSD 15x |
+| macos-x86_64 | i7-8700B | 1.8x (0.8x .. 4.9x) | BSD 13.4x | 2.0x, BSD 15x |
+| windows-x86_64 | EPYC 9V45 | 3.3x (1.5x .. 7.1x) | Select-String 14.0x | 3.2x, 14.4x |
+| windows-arm64 | Cobalt 100 | 4.3x (2.0x .. 9.8x) | Select-String 17.5x | 14.6x (Cobalt 200), 16.1x |
+
+GNU grep with no match on Windows arm64, both runs:
+
+| Run | Cobalt 100 | Cobalt 200 |
+|---|---|---|
+| 48780242817 | 0.46 s | 1.7 s |
+| 48836420840 | 0.48 s | 1.72 s |
+
+ugrep takes 0.07 to 0.08 s on both CPUs, so on Cobalt 200 the ratio is about
+25x and on Cobalt 100 about 6x. Every other conclusion above holds: ugrep is
+faster except for `-v` on Linux and Intel macOS, `-w` is the largest gap, and
+`> /dev/null` still makes ugrep and GNU grep finish in 1 to 7 ms on Linux and
+macOS while Windows `NUL` is not detected (GNU grep `-w`: 3.1 s to a file,
+7.0 s to `NUL` on windows-x86_64).
+
+fork-bench 執行 48836420840（commit `2f70123`，語料與程式碼相同；完整報告在
+`results/ci-48836420840.md`）。其中兩個工作因 runner 故障重跑（一個與伺服器失聯，一個一直沒有分到
+runner），數字取自重跑。每個工具在每個案例仍印出相同的文字。
+
+上表比較兩次執行。Windows arm64 上 GNU grep 無命中的時間：兩次都是 Cobalt 100 約 0.47 秒、
+Cobalt 200 約 1.7 秒；ugrep 在兩種 CPU 上都是 0.07 到 0.08 秒，所以比值在 Cobalt 200 約 25 倍、
+Cobalt 100 約 6 倍。上面其他結論都成立：除了 Linux 與 Intel macOS 上的 `-v` 外 ugrep 都較快，`-w`
+差距最大；`> /dev/null` 仍讓 ugrep 與 GNU grep 在 Linux 與 macOS 上 1 到 7 毫秒就結束，而 Windows
+的 `NUL` 不會被察覺（windows-x86_64 上 GNU grep `-w`：寫檔 3.1 秒、寫 `NUL` 7.0 秒）。
