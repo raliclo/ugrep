@@ -2,7 +2,14 @@
 """fork/bench/bench.py -- time ugrep, GNU grep and BSD grep on one corpus.
 
     python3 -I fork/bench/bench.py --corpus FILE --tool NAME=PATH [--tool ...]
+                                   [--select-string PWSH]
                                    [--runs 5] [--json OUT.json] [--md OUT.md]
+
+--select-string also times PowerShell's Select-String on the same searches,
+written in its own syntax (see CASES); pwsh starts once per run, and the report
+gives that startup cost by itself.
+--select-string 另外以 PowerShell 的 Select-String 計時同樣的搜尋（以它自己的語法寫成，見
+CASES）；每次執行都會啟動一次 pwsh，報告另列單獨的啟動成本。
 
 Every tool runs every case: one warm-up run, then --runs timed runs. The output
 goes to a file, never to /dev/null: GNU grep and ugrep both stop after the
@@ -28,22 +35,52 @@ import sys
 import tempfile
 import time
 
-# (label, arguments before the corpus path)
+# (label, grep arguments before the corpus path, the same search for
+# PowerShell's Select-String). Select-String is case-insensitive unless told
+# otherwise, so "cs" is set wherever grep is case-sensitive; "out" is what
+# it prints: the lines, one count, or each match (grep -o).
+# （標籤、放在語料路徑前的 grep 參數、同一個搜尋的 PowerShell Select-String 寫法）。
+# Select-String 預設不分大小寫，所以 grep 區分大小寫的案例都設 "cs"；"out" 是它印出的東西：
+# 整行、一個計數，或每個命中（grep -o）。
 CASES = [
-    ("literal, rare",            ["-F", "status=500"]),
-    ("literal, frequent",        ["-F", "ERROR"]),
-    ("ignore case",              ["-i", "error"]),
-    ("alternation -E",           ["-E", "status=500|ERROR worker-7 "]),
-    ("class and star -E",        ["-E", "id=[0-9]*99 "]),
-    ("BRE -G",                   ["-G", "worker-[3-5] id=[0-9]*7 "]),
-    ("interval -E",              ["-E", "id=[0-9]{6}9 "]),
-    ("word -w",                  ["-w", "ok"]),
-    ("invert -v",                ["-v", "status=200"]),
-    ("count -c",                 ["-c", "-E", "WARN worker-[0-3]"]),
-    ("only matching -o",         ["-o", "-E", "id=[0-9]+5 "]),
-    ("no match",                 ["-F", "zzzznotthere"]),
+    ("literal, rare",     ["-F", "status=500"],                 dict(pat="status=500", simple=True, cs=True)),
+    ("literal, frequent", ["-F", "ERROR"],                      dict(pat="ERROR", simple=True, cs=True)),
+    ("ignore case",       ["-i", "error"],                      dict(pat="error")),
+    ("alternation -E",    ["-E", "status=500|ERROR worker-7 "], dict(pat="status=500|ERROR worker-7 ", cs=True)),
+    ("class and star -E", ["-E", "id=[0-9]*99 "],               dict(pat="id=[0-9]*99 ", cs=True)),
+    ("BRE -G",            ["-G", "worker-[3-5] id=[0-9]*7 "],   dict(pat="worker-[3-5] id=[0-9]*7 ", cs=True)),
+    ("interval -E",       ["-E", "id=[0-9]{6}9 "],              dict(pat="id=[0-9]{6}9 ", cs=True)),
+    ("word -w",           ["-w", "ok"],                         dict(pat=r"\bok\b", cs=True)),
+    ("invert -v",         ["-v", "status=200"],                 dict(pat="status=200", simple=True, cs=True, invert=True)),
+    ("count -c",          ["-c", "-E", "WARN worker-[0-3]"],    dict(pat="WARN worker-[0-3]", cs=True, out="count")),
+    ("only matching -o",  ["-o", "-E", "id=[0-9]+5 "],          dict(pat="id=[0-9]+5 ", cs=True, out="only")),
+    ("no match",          ["-F", "zzzznotthere"],               dict(pat="zzzznotthere", simple=True, cs=True)),
 ]
 
+SELECT_STRING = "select-string"
+
+
+def ps_quote(s):
+    return "'" + s.replace("'", "''") + "'"
+
+
+def select_string_cmd(pwsh, spec, corpus):
+    """pwsh command line for one case; its stdout is what grep would print."""
+    ss = "Select-String -LiteralPath %s -Pattern %s" % (ps_quote(corpus), ps_quote(spec["pat"]))
+    if spec.get("simple"):
+        ss += " -SimpleMatch"
+    if spec.get("cs"):
+        ss += " -CaseSensitive"
+    if spec.get("invert"):
+        ss += " -NotMatch"
+    out = spec.get("out", "lines")
+    if out == "count":
+        script = "(%s | Measure-Object).Count" % ss
+    elif out == "only":
+        script = "%s -AllMatches | ForEach-Object { $_.Matches.Value }" % ss
+    else:
+        script = ss + " -Raw"
+    return [pwsh, "-NoProfile", "-NonInteractive", "-Command", "$ProgressPreference='SilentlyContinue'; " + script]
 
 def run(cmd, out_path, env):
     with open(out_path, "wb") as out:
@@ -151,6 +188,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--corpus", required=True)
     ap.add_argument("--tool", action="append", required=True, help="NAME=PATH, e.g. ugrep=bin/ugrep")
+    ap.add_argument("--select-string", metavar="PWSH", help="also time PowerShell's Select-String, run by this pwsh")
     ap.add_argument("--runs", type=int, default=5)
     ap.add_argument("--locale", default=None, help="LC_ALL for every tool (default: keep the environment)")
     ap.add_argument("--title", default=None, help="report heading (default: system and architecture)")
@@ -164,6 +202,8 @@ def main():
         if not path:
             ap.error("--tool %r is not NAME=PATH" % t)
         tools.append((name, path))
+    if a.select_string:
+        tools.append((SELECT_STRING, a.select_string))
 
     env = dict(os.environ)
     if a.locale:
@@ -184,15 +224,26 @@ def main():
     }
     corpus = {"path": os.path.basename(a.corpus), "bytes": os.path.getsize(a.corpus), "sha256": sha256(a.corpus)}
     versions = {name: version_of(path) for name, path in tools}
+    startup = None
+    if a.select_string:
+        # every Select-String timing includes starting pwsh; this is that cost alone
+        # 每個 Select-String 的時間都包含啟動 pwsh；這是單獨啟動的成本
+        with tempfile.TemporaryDirectory() as tmp:
+            cmd = [a.select_string, "-NoProfile", "-NonInteractive", "-Command", "exit 0"]
+            run(cmd, os.path.join(tmp, "out"), env)
+            startup = round(statistics.median(run(cmd, os.path.join(tmp, "out"), env)[0] for _ in range(a.runs)), 4)
 
     results = []
     mismatches = 0
     with tempfile.TemporaryDirectory() as tmp:
         out_path = os.path.join(tmp, "out")
-        for label, args in CASES:
+        for label, args, spec in CASES:
             row = {"case": label, "args": args, "tools": {}}
             for name, path in tools:
-                cmd = [path] + args + [a.corpus]
+                if name == SELECT_STRING:
+                    cmd = select_string_cmd(path, spec, a.corpus)
+                else:
+                    cmd = [path] + args + [a.corpus]
                 run(cmd, out_path, env)  # warm-up: the corpus is read from the page cache afterwards
                 times, lines = [], None
                 for _ in range(a.runs):
@@ -209,6 +260,8 @@ def main():
                   file=sys.stderr)
 
     report = {"machine": machine, "corpus": corpus, "versions": versions, "runs": a.runs, "results": results}
+    if startup is not None:
+        report["pwsh_startup_s"] = startup
     if a.json:
         with open(a.json, "w") as f:
             json.dump(report, f, indent=2)
@@ -227,6 +280,8 @@ def main():
         L.append("| Corpus | %s, %d bytes, sha256 `%s` |" % (corpus["path"], corpus["bytes"], corpus["sha256"]))
         for n in names:
             L.append("| %s | `%s` |" % (n, versions[n]))
+        if startup is not None:
+            L.append("| pwsh startup, included in every select-string time | %.3f s |" % startup)
         L.append("| Date (UTC) | %s |" % machine["date_utc"])
         L.append("")
         L.append("Median of %d runs after one warm-up, seconds (output lines in parentheses)." % a.runs)

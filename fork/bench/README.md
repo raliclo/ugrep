@@ -47,6 +47,28 @@ add a process to every run.
 （2009 年），不使用；Scoop 的 GNU grep 是新版。Windows 上計時用的是 Scoop 真正的 `grep.exe`，
 不是它的 shim——shim 會讓每次執行多一個行程。
 
+## PowerShell Select-String (Windows) / PowerShell Select-String（Windows）
+
+On Windows the report has a `select-string` column too: PowerShell's
+built-in `Select-String`, which is what a Windows user has without installing
+anything. Each case is written in its syntax in `CASES` (`-SimpleMatch` for
+`-F`, `-CaseSensitive` wherever grep is case-sensitive, `-NotMatch` for `-v`,
+`\bok\b` for `-w ok`, `Measure-Object` for `-c`, `-AllMatches` and
+`Matches.Value` for `-o`), and its line count must agree like any other tool's.
+Each timing includes starting `pwsh`; the machine table gives that cost alone.
+
+Windows 報告另有 `select-string` 欄：PowerShell 內建的 `Select-String`，是 Windows 使用者
+不裝任何東西就有的工具。每個案例在 `CASES` 裡以它的語法寫成（`-F` 對應 `-SimpleMatch`、grep
+區分大小寫處都加 `-CaseSensitive`、`-v` 對應 `-NotMatch`、`-w ok` 寫成 `\bok\b`、`-c` 用
+`Measure-Object`、`-o` 用 `-AllMatches` 與 `Matches.Value`），它的輸出行數和其他工具一樣必須
+一致。每次計時都包含啟動 `pwsh`；機器資訊表另列單獨啟動的成本。
+
+```powershell
+python -I fork/bench/bench.py --corpus bench-corpus-v1/app.log `
+    --tool ugrep=fork-obj/ugrep.exe --tool gnu-grep=C:/path/to/grep.exe `
+    --select-string (Get-Command pwsh).Source --runs 5 --md out.md
+```
+
 ## Running it / 執行
 
 ```sh

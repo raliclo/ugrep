@@ -6,13 +6,16 @@
 # puts the six side by side. GNU grep: the distribution's on Linux, Homebrew's
 # on macOS, Scoop's on Windows. BSD grep: macOS's own /usr/bin/grep; no
 # package manager used here (apt, Homebrew, Scoop, winget) ships one for
-# Linux or Windows, so those columns are absent rather than faked.
+# Linux or Windows, so those columns are absent rather than faked. On Windows
+# PowerShell's own Select-String is timed too: it is what a Windows user has
+# without installing anything.
 # Fork 基準測試：在 Linux、macOS、Windows 的 x86_64 與 arm64 上，以已發布的語料（release
 # bench-corpus-v1，依 fork/bench/corpus.sha256 核對）比較 ugrep、GNU grep 與 BSD grep。量的是
 # release 建置的 ugrep。每個工作把它所在的機器資訊與時間寫在一起；report 工作把六份並排。GNU
 # grep：Linux 用發行版的、macOS 用 Homebrew 的、Windows 用 Scoop 的。BSD grep：macOS 自帶的
 # /usr/bin/grep；這裡用到的套件管理器（apt、Homebrew、Scoop、winget）都沒有提供 Linux 或
-# Windows 版，所以那些欄位是空的，而不是拿別的東西頂替。
+# Windows 版，所以那些欄位是空的，而不是拿別的東西頂替。Windows 上另外計時 PowerShell 內建的
+# Select-String：那是 Windows 使用者不裝任何東西就有的工具。
 name: fork-bench
 
 on:
@@ -90,6 +93,7 @@ jobs:
           $exe = Get-ChildItem (scoop prefix grep) -Recurse -Filter grep.exe | Select-Object -First 1
           if (-not $exe) { throw 'scoop installed no grep.exe' }
           Add-Content $env:GITHUB_ENV "GNU_GREP=$($exe.FullName)"
+          Add-Content $env:GITHUB_ENV "PWSH=$((Get-Command pwsh).Source)"
 
       - name: Corpus / 語料
         shell: bash
@@ -140,6 +144,7 @@ jobs:
           PY=$(command -v python3 || command -v python)
           tools=(--tool "ugrep=$UGREP" --tool "gnu-grep=$GNU_GREP")
           [ -n "${BSD_GREP:-}" ] && tools+=(--tool "bsd-grep=$BSD_GREP")
+          [ -n "${PWSH:-}" ] && tools+=(--select-string "$PWSH")
           loc=()
           case "$RUNNER_OS" in
             Linux) loc=(--locale C.UTF-8) ;;
