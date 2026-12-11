@@ -31,17 +31,18 @@ scoop install ugrep-fork/ugrep-fork
 Both are named `ugrep-fork` and conflict with the upstream `ugrep` packages,
 which install the same `ugrep` and `ug`. grep mode, with the POSIX and GNU grep
 syntax below, needs `--grep` (plus `-G` for a basic regex) or a link to
-`ugrep` named `grep`. The Homebrew build links PCRE2, so back-references
-(`\1`) work in grep mode on macOS as well; the Scoop package is the release
-zip, which has no PCRE2. `Formula/ugrep-fork.rb` and `bucket/ugrep-fork.json`
+`ugrep` named `grep`. Both have PCRE2 (`-P`, and back-references such as
+`\1` in grep mode): the Homebrew build links it, and the Windows release zip,
+which is the Scoop package, has it built in, as upstream's Windows release
+does. `Formula/ugrep-fork.rb` and `bucket/ugrep-fork.json`
 are this repository's tap and bucket; `fork/update_packages.py vX.Y.Z-fork.N`
 points both at a release, and `.github/workflows/fork-packages.yml` installs
 them as a user would on macOS, Linux and Windows.
 
 兩者都叫 `ugrep-fork`，與上游的 `ugrep` 套件衝突（都安裝 `ugrep` 與 `ug`）。grep 模式（下述的
 POSIX 與 GNU grep 語法）需要 `--grep`（基本正規式再加 `-G`），或一個名為 `grep`、指向 `ugrep` 的
-連結。Homebrew 版連結 PCRE2，所以 macOS 上 grep 模式的回溯參照（`\1`）也能用；Scoop 套件就是
-release 的 zip，沒有 PCRE2。`Formula/ugrep-fork.rb` 與 `bucket/ugrep-fork.json` 就是本 repo 的
+連結。兩者都有 PCRE2（`-P`，以及 grep 模式的回溯參照如 `\1`）：Homebrew 版連結它；Scoop 套件
+就是 Windows release 的 zip，PCRE2 已編入，與上游的 Windows release 相同。`Formula/ugrep-fork.rb` 與 `bucket/ugrep-fork.json` 就是本 repo 的
 tap 與 bucket；`fork/update_packages.py vX.Y.Z-fork.N` 把兩者指向某個 release，
 `.github/workflows/fork-packages.yml` 在 macOS、Linux、Windows 上以使用者的方式安裝它們。
 
@@ -129,8 +130,11 @@ Left as they are / 維持原狀:
   GNU grep 選中該行，其 regex 引擎卻印不出比對；ugrep 印出它選中該行所依的比對。
 - `[[:<:]]`, `[[:>:]]`: GNU grep rejects them; ugrep keeps the BSD meaning.
   GNU grep 拒絕；ugrep 保留 BSD 的意義。
-- The macOS release has no PCRE2, so no back-references there.
-  macOS release 不含 PCRE2，所以那裡沒有回溯參照。
+- The macOS release tarball has no PCRE2, so no `-P` and no back-references
+  in it; it uses only libraries that ship with macOS. Homebrew's build has
+  PCRE2. The Linux and Windows releases have it.
+  macOS release tarball 不含 PCRE2，所以它沒有 `-P` 與回溯參照；它只用 macOS 內建的函式庫。
+  Homebrew 版有 PCRE2；Linux 與 Windows release 都有。
 
 Benchmark: [`fork/bench/`](bench/README.md), and `fork-bench.yml`.
 基準測試：`fork/bench/` 與 `fork-bench.yml`。

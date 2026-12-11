@@ -82,7 +82,7 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends \
-            libbz2-dev liblzma-dev libpcre2-dev zlib1g-dev liblz4-dev libzstd-dev zstd file
+            libbz2-dev liblzma-dev zlib1g-dev liblz4-dev libzstd-dev zstd file
 
       - name: Build and test (Linux, macOS) / 建置與測試（Linux、macOS）
         if: runner.os != 'Windows'

@@ -20,11 +20,16 @@
 #  SIMD as upstream's configure chooses it: x64 gets SSE2 everywhere,
 #  HAVE_AVX512BW with the AVX2 and AVX-512 units compiled for those
 #  instruction sets and picked at run time; arm64 gets HAVE_NEON.
-#  No PCRE2 (-P) and no compressed-file search: those need libraries this
-#  build does not carry, as with upstream's Base configuration.
+#  PCRE2, as upstream's own Windows release has it: -P, and back-references
+#  in grep mode, which no DFA can match. The release tarball is pinned by
+#  sha256 and built here with CMake as a static library with JIT and the
+#  static runtime (/MT, as below). No compressed-file search: that needs
+#  more libraries, as with upstream's Base configuration.
 #  SIMD 依上游 configure 的選法：x64 全面 SSE2，並以 HAVE_AVX512BW 讓 AVX2 與 AVX-512 單元
-#  各自以該指令集編譯、執行時挑選；arm64 用 HAVE_NEON。沒有 PCRE2（-P），也不搜尋壓縮檔：
-#  那些需要這個建置沒有帶的函式庫，與上游的 Base 組態相同。
+#  各自以該指令集編譯、執行時挑選；arm64 用 HAVE_NEON。
+#  PCRE2，與上游自己的 Windows release 相同：-P，以及 grep 模式的回溯參照（DFA 無法比對）。
+#  release tarball 以 sha256 釘住，在此以 CMake 建成帶 JIT、靜態執行階段（/MT，同下）的靜態
+#  函式庫。不搜尋壓縮檔：那需要更多函式庫，與上游的 Base 組態相同。
 # =====================================================================
 param(
     [Parameter(Mandatory)][ValidateSet('x64', 'arm64')][string]$Arch,
@@ -49,12 +54,43 @@ New-Item -ItemType Directory -Force $obj | Out-Null
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $OutDir = (Resolve-Path $OutDir).Path
 
+# PCRE2: download, check, build, install into fork-obj\pcre2.
+# Windows' own tar (bsdtar) reads .tar.bz2; Git's GNU tar, which may come
+# first on PATH, does not take C:\ paths.
+# PCRE2：下載、核對、建置，安裝到 fork-obj\pcre2。Windows 自帶的 tar（bsdtar）能讀
+# .tar.bz2；PATH 上可能排在前面的 Git 版 GNU tar 不接受 C:\ 路徑。
+# The release and its sha256 are fork/pcre2.sha256's, shared with build_unix.sh.
+# release 與其 sha256 取自 fork/pcre2.sha256，與 build_unix.sh 共用。
+$pin = (Get-Content (Join-Path $root 'fork\pcre2.sha256') -TotalCount 1) -split '\s+'
+$pcre2Sha256 = $pin[0]
+if ($pin[1] -notmatch '^pcre2-(.+)\.tar\.bz2$') { throw "fork/pcre2.sha256: unexpected name $($pin[1])" }
+$pcre2Version = $Matches[1]
+$pcre2Tar = Join-Path $obj "pcre2-$pcre2Version.tar.bz2"
+Invoke-WebRequest -UseBasicParsing -OutFile $pcre2Tar `
+    -Uri "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-$pcre2Version/pcre2-$pcre2Version.tar.bz2"
+$got = (Get-FileHash -Algorithm SHA256 $pcre2Tar).Hash.ToLower()
+if ($got -ne $pcre2Sha256) { throw "pcre2-$pcre2Version.tar.bz2: sha256 $got, expected $pcre2Sha256" }
+Invoke-Checked "$env:SystemRoot\System32\tar.exe" @('-xjf', $pcre2Tar, '-C', $obj)
+$pcre2 = Join-Path $obj 'pcre2'
+Invoke-Checked 'cmake' @('-S', (Join-Path $obj "pcre2-$pcre2Version"), '-B', (Join-Path $obj 'pcre2-build'),
+                         '-G', 'NMake Makefiles', '-DCMAKE_BUILD_TYPE=Release',
+                         '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded',
+                         '-DBUILD_SHARED_LIBS=OFF', '-DBUILD_STATIC_LIBS=ON',
+                         '-DPCRE2_SUPPORT_JIT=ON', '-DPCRE2_SUPPORT_UNICODE=ON',
+                         '-DPCRE2_BUILD_PCRE2GREP=OFF', '-DPCRE2_BUILD_TESTS=OFF',
+                         "-DCMAKE_INSTALL_PREFIX=$pcre2")
+Invoke-Checked 'cmake' @('--build', (Join-Path $obj 'pcre2-build'))
+Invoke-Checked 'cmake' @('--install', (Join-Path $obj 'pcre2-build'))
+$pcre2Lib = Join-Path $pcre2 'lib\pcre2-8-static.lib'
+if (-not (Test-Path $pcre2Lib)) { throw "PCRE2 built no $pcre2Lib" }
+
 $lib = 'convert debug error input matcher matcher_avx2 matcher_avx512bw pattern posix simd simd_avx2 simd_avx512bw unicode utf8 block_scripts language_scripts letter_scripts letter_case composer'.Split(' ')
 $src = 'ugrep cnf glob output query screen stats vkey'.Split(' ')
 
 $common = @('/nologo', '/c', '/O2', '/EHsc', '/std:c++17', '/MT', '/W1', '/utf-8',
             '/DNDEBUG', '/D_CONSOLE', '/DWITH_NO_INDENT', '/DWITH_COLOR',
             '/D_CRT_SECURE_NO_WARNINGS', '/D_CRT_NONSTDC_NO_WARNINGS',
+            '/DHAVE_PCRE2', '/DPCRE2_STATIC', "/I$pcre2\include",
             "/I$root\include")
 if ($Arch -eq 'x64') { $common += '/DHAVE_AVX512BW' } else { $common += '/DHAVE_NEON' }
 
@@ -81,11 +117,23 @@ $exe = Join-Path $obj 'ugrep.exe'
 $objs = Get-ChildItem $obj -Filter *.obj | ForEach-Object { $_.FullName }
 Invoke-Checked 'link' (@('/nologo', "/OUT:$exe", '/SUBSYSTEM:CONSOLE', '/OPT:REF', '/OPT:ICF',
                          '/MANIFEST:EMBED', "/MANIFESTINPUT:$root\msvc\include_ugrep\manifest.xml",
-                         'shell32.lib', 'advapi32.lib', 'user32.lib') + $objs)
+                         'shell32.lib', 'advapi32.lib', 'user32.lib', $pcre2Lib) + $objs)
 
 $line = (& $exe --version | Select-Object -First 1)
 Write-Output $line
 if (-not $line.StartsWith("ugrep $Version ")) { throw "the binary says '$line', expected ugrep $Version" }
+# PCRE2 must be in, and must answer: -P, and a grep-mode back-reference.
+# PCRE2 必須在裡面，而且要能回答：-P，以及 grep 模式的回溯參照。
+if ($line -notmatch '-P:pcre2') { throw "the binary says '$line', expected -P:pcre2" }
+$probe = Join-Path $obj 'probe.txt'
+[IO.File]::WriteAllText($probe, "abab`nabba`nx1y`n")
+function Expect-Count([string]$want, [string[]]$argv) {
+    $got = (& $exe @argv $probe | Select-Object -First 1)
+    if ("$got" -ne $want) { throw "ugrep $($argv -join ' '): $got, expected $want" }
+}
+Expect-Count '1' @('-P', '-c', '\d')
+Expect-Count '1' @('--grep', '-G', '-c', '\(ab\)\1')
+Expect-Count '1' @('--grep', '-E', '-c', '(b)\1')
 
 $name = "ugrep-$Name-$Platform"
 $stage = Join-Path $obj $name

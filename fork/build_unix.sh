@@ -18,6 +18,14 @@
 #  Linux：--enable-static，同一架構的任何發行版（含 Buildroot guest）都能直接執行，不需
 #  共享函式庫。macOS：無法靜態連結；只用 macOS 內建的函式庫（zlib、bzip2），下面的相依檢查
 #  拒絕任何來自 Homebrew 的函式庫——沒裝 Homebrew 的機器上不會有它們。
+#
+#  PCRE2 (-P, and back-references in grep mode) on both: the release named
+#  in fork/pcre2.sha256, checked against it and built here as a static
+#  library with JIT, so Linux, macOS and Windows carry the same PCRE2 and
+#  the macOS binary still links nothing outside macOS.
+#  兩者都帶 PCRE2（-P，以及 grep 模式的回溯參照）：fork/pcre2.sha256 指名的 release，依它
+#  核對、在此建成帶 JIT 的靜態函式庫，所以 Linux、macOS、Windows 帶的是同一版 PCRE2，而 macOS
+#  執行檔仍不連結 macOS 以外的任何東西。
 # =====================================================================
 set -euo pipefail
 
@@ -27,6 +35,23 @@ OUT=${3:?outdir}
 NAME=${4:-$VERSION}
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
+
+# PCRE2, from the pinned release, into a private prefix outside the tree
+# PCRE2，取自釘住的 release，安裝到樹外的私有 prefix
+root=$(pwd)
+pcre2_tar=$(awk '{print $2}' fork/pcre2.sha256)
+pcre2_dir=${pcre2_tar%.tar.bz2}
+work=$(mktemp -d)
+pcre2=$work/pcre2
+curl -fsSL -o "$work/$pcre2_tar" "https://github.com/PCRE2Project/pcre2/releases/download/$pcre2_dir/$pcre2_tar"
+if command -v sha256sum >/dev/null; then (cd "$work" && sha256sum -c "$root/fork/pcre2.sha256")
+else (cd "$work" && shasum -a 256 -c "$root/fork/pcre2.sha256"); fi
+tar -xjf "$work/$pcre2_tar" -C "$work"
+(cd "$work/$pcre2_dir" &&
+    ./configure --prefix="$pcre2" --disable-shared --enable-static --enable-jit \
+                --disable-pcre2grep-libz --disable-pcre2grep-libbz2 >/dev/null &&
+    make -j4 >/dev/null && make install >/dev/null)
+test -f "$pcre2/lib/libpcre2-8.a" || { echo "build_unix.sh: PCRE2 built no libpcre2-8.a" >&2; exit 1; }
 
 # upstream build.sh's order: automake must not think the generated files are stale
 # 與上游 build.sh 相同的順序：不讓 automake 以為產生的檔案過期
@@ -38,10 +63,10 @@ touch configure
 
 case $(uname -s) in
     Linux)
-        ./configure --enable-static --without-brotli --without-bzip3
+        ./configure --enable-static --with-pcre2="$pcre2" --without-brotli --without-bzip3
         ;;
     Darwin)
-        ./configure --without-pcre2 --without-lzma --without-lz4 --without-zstd \
+        ./configure --with-pcre2="$pcre2" --without-lzma --without-lz4 --without-zstd \
                     --without-brotli --without-bzip3
         ;;
     *) echo "build_unix.sh: unsupported system $(uname -s)" >&2; exit 2 ;;
@@ -56,6 +81,22 @@ case $line in
     "ugrep $VERSION "*) ;;
     *) echo "build_unix.sh: the binary says '$line', expected ugrep $VERSION" >&2; exit 1 ;;
 esac
+# PCRE2 must be in, and must answer: -P, and a grep-mode back-reference.
+# PCRE2 必須在裡面，而且要能回答：-P，以及 grep 模式的回溯參照。
+case $line in
+    *-P:pcre2*) ;;
+    *) echo "build_unix.sh: the binary says '$line', expected -P:pcre2" >&2; exit 1 ;;
+esac
+printf 'abab\nabba\nx1y\n' > "$work/probe.txt"
+expect() {
+    local want=$1; shift
+    local got
+    got=$(bin/ugrep "$@" "$work/probe.txt" | head -1) || true
+    [ "$got" = "$want" ] || { echo "build_unix.sh: ugrep $*: '$got', expected $want" >&2; exit 1; }
+}
+expect 1 -P -c '\d'
+expect 1 --grep -G -c '\(ab\)\1'
+expect 1 --grep -E -c '(b)\1'
 
 case $(uname -s) in
     Linux)
