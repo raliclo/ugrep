@@ -1,0 +1,116 @@
+# Install the fork the way a user would: the Homebrew formula
+# (Formula/ugrep-fork.rb, built from source) on macOS and Linux, the Scoop
+# manifest (bucket/ugrep-fork.json, the release zips) on Windows. The tap and
+# the bucket are this checkout, so a change is tested before it reaches
+# develop, where users' `brew tap` and `scoop bucket add` read it. Each job
+# then runs the fork's own checks on what was installed.
+# 以使用者的方式安裝 fork：macOS 與 Linux 用 Homebrew formula（Formula/ugrep-fork.rb，從原始碼
+# 建置），Windows 用 Scoop manifest（bucket/ugrep-fork.json，release 的 zip）。tap 與 bucket 都是
+# 這份 checkout，所以改動在進 develop 之前就測過；使用者的 `brew tap` 與 `scoop bucket add` 讀的
+# 正是 develop。每個工作接著對裝好的東西執行 fork 自己的檢查。
+name: fork-packages
+
+on:
+  push:
+    branches: [develop]
+    paths:
+      - 'Formula/**'
+      - 'bucket/**'
+      - '.github/workflows/fork-packages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-packages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  brew:
+    name: brew ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: macos-arm64,  runner: macos-26 }
+          - { platform: macos-x86_64, runner: macos-26-intel }
+          - { platform: linux-x86_64, runner: ubuntu-24.04 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: brew tap, install, test / brew tap、安裝、測試
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = Linux ]; then eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"; fi
+          brew tap raliclo/ugrep "$GITHUB_WORKSPACE"
+          # Homebrew 7 loads nothing from a third-party tap until it is trusted
+          # Homebrew 7 在第三方 tap 被信任之前不載入其中任何東西
+          brew trust --tap raliclo/ugrep
+          brew install --build-from-source raliclo/ugrep/ugrep-fork
+          # install keeps a dependency the runner image already has, even an outdated one
+          # (the Intel image's pcre2), and test and audit refuse outdated dependencies
+          # install 會保留 runner 映像已有的相依套件，即使已過期（Intel 映像的 pcre2）；而 test 與
+          # audit 不接受過期的相依套件
+          brew upgrade $(brew deps raliclo/ugrep/ugrep-fork)
+          brew test raliclo/ugrep/ugrep-fork
+          brew audit --strict raliclo/ugrep/ugrep-fork
+          ugrep --version
+          # PCRE2 linked: grep-mode back-references work on macOS too
+          # 已連結 PCRE2：macOS 上 grep 模式的回溯參照也能用
+          ugrep --version | grep -q pcre2
+
+  scoop:
+    name: scoop ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: windows-x86_64, runner: windows-2025 }
+          - { platform: windows-arm64,  runner: windows-11-arm }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: scoop bucket add, install, test / scoop bucket add、安裝、測試
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          Invoke-RestMethod -Uri https://get.scoop.sh -OutFile "$env:RUNNER_TEMP\install-scoop.ps1"
+          & "$env:RUNNER_TEMP\install-scoop.ps1" -RunAsAdmin
+          $env:PATH = "$(Join-Path $env:USERPROFILE 'scoop\shims');$env:PATH"
+          # checkver must find the version the manifest names
+          # checkver 必須找到 manifest 所寫的版本
+          $want = (Get-Content bucket/ugrep-fork.json -Raw | ConvertFrom-Json).version
+          $cv = & "$(scoop prefix scoop)\bin\checkver.ps1" -App ugrep-fork -Dir bucket *>&1 | Out-String
+          Write-Output $cv
+          if ($cv -notmatch [regex]::Escape($want)) { throw "checkver did not report $want" }
+          # scoop bucket add takes only a URL ("D:\a\... is not a valid Git URL"); a git
+          # clone in scoop's buckets folder is what bucket add makes from one
+          # scoop bucket add 只接受 URL（「D:\a\... is not a valid Git URL」）；在 scoop 的
+          # buckets 資料夾中 git clone 一份，正是 bucket add 由 URL 做出的東西
+          git config --global --add safe.directory '*'
+          git clone -q "$env:GITHUB_WORKSPACE" (Join-Path $env:USERPROFILE 'scoop\buckets\ugrep-fork')
+          scoop bucket list
+          scoop install ugrep-fork/ugrep-fork
+          ugrep --version
+          "a^b`nabab`nx\y`nHello World!" | Set-Content -NoNewline -Encoding ascii t.txt
+          $PSNativeCommandUseErrorActionPreference = $false
+          $checks = @(
+            @{ args = @('-E', '-c', 'a^b', 't.txt');        want = '0' },
+            @{ args = @('--grep', '-c', '[\]', 't.txt');    want = '1' },
+            @{ args = @('--grep', '-E', '-c', 'a{', 't.txt'); want = '0' },
+            @{ args = @('-c', 'Hello', 't.txt');            want = '1' }
+          )
+          $bad = 0
+          foreach ($c in $checks) {
+            $got = (& ugrep @($c.args) 2>&1 | Out-String).Trim()
+            $ok = $got -eq $c.want
+            Write-Output ("{0}  ugrep {1} -> {2} (want {3})" -f ($(if ($ok) { 'ok ' } else { 'BAD' })), ($c.args -join ' '), $got, $c.want)
+            if (-not $ok) { $bad++ }
+          }
+          if ($bad) { throw "$bad check(s) failed" }

@@ -12,6 +12,22 @@ name: fork-release
 on:
   push:
     branches: [develop]
+    # files that cannot change a binary: a push touching only these is not a
+    # new release. Without this, committing the Homebrew formula or the Scoop
+    # manifest for a release published the next release, and the packages were
+    # always one behind; two benchmark commits published fork.4 and fork.5,
+    # whose binaries equal fork.3's.
+    # 不可能改變執行檔的檔案：只動到這些的推送不算新 release。沒有這條時，為某個 release 提交
+    # Homebrew formula 或 Scoop manifest 就會發布下一個 release，套件永遠落後一版；兩個基準測試
+    # commit 就發布了 fork.4 與 fork.5，而它們的執行檔與 fork.3 相同。
+    paths-ignore:
+      - 'Formula/**'
+      - 'bucket/**'
+      - 'fork/bench/**'
+      - 'fork/update_packages.py'
+      - 'fork/README.md'
+      - '.github/workflows/fork-bench.yml'
+      - '.github/workflows/fork-packages.yml'
   workflow_dispatch:
 
 permissions:

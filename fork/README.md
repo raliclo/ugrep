@@ -13,6 +13,38 @@ branch equals upstream's.
 GNU grep 語法；基準測試（`fork/bench/`）；CI 改用 Node.js 24 並釘住 action。每個修正各自一個 commit，
 上游若修好其中一個，rebase 時可以單獨拿掉。其他分支都與上游相同。
 
+## Install / 安裝
+
+```sh
+# macOS, Linux: Homebrew, built from source with PCRE2
+brew tap raliclo/ugrep https://github.com/raliclo/ugrep
+brew trust --tap raliclo/ugrep            # Homebrew 7: third-party taps must be trusted
+brew install raliclo/ugrep/ugrep-fork
+```
+
+```powershell
+# Windows: Scoop, the release zip (x64 or arm64)
+scoop bucket add ugrep-fork https://github.com/raliclo/ugrep
+scoop install ugrep-fork/ugrep-fork
+```
+
+Both are named `ugrep-fork` and conflict with the upstream `ugrep` packages,
+which install the same `ugrep` and `ug`. grep mode, with the POSIX and GNU grep
+syntax below, needs `--grep` (plus `-G` for a basic regex) or a link to
+`ugrep` named `grep`. The Homebrew build links PCRE2, so back-references
+(`\1`) work in grep mode on macOS as well; the Scoop package is the release
+zip, which has no PCRE2. `Formula/ugrep-fork.rb` and `bucket/ugrep-fork.json`
+are this repository's tap and bucket; `fork/update_packages.py vX.Y.Z-fork.N`
+points both at a release, and `.github/workflows/fork-packages.yml` installs
+them as a user would on macOS, Linux and Windows.
+
+兩者都叫 `ugrep-fork`，與上游的 `ugrep` 套件衝突（都安裝 `ugrep` 與 `ug`）。grep 模式（下述的
+POSIX 與 GNU grep 語法）需要 `--grep`（基本正規式再加 `-G`），或一個名為 `grep`、指向 `ugrep` 的
+連結。Homebrew 版連結 PCRE2，所以 macOS 上 grep 模式的回溯參照（`\1`）也能用；Scoop 套件就是
+release 的 zip，沒有 PCRE2。`Formula/ugrep-fork.rb` 與 `bucket/ugrep-fork.json` 就是本 repo 的
+tap 與 bucket；`fork/update_packages.py vX.Y.Z-fork.N` 把兩者指向某個 release，
+`.github/workflows/fork-packages.yml` 在 macOS、Linux、Windows 上以使用者的方式安裝它們。
+
 ## Source fixes / 原始碼修正
 
 ### BRE anchors / BRE 錨點
@@ -113,7 +145,8 @@ Benchmark: [`fork/bench/`](bench/README.md), and `fork-bench.yml`.
 | `fork/smoke.sh` | the packaged binary against grep on a generated log |
 | `publish.zsh` | publishes the six archives as release `vX.Y.Z-fork.N` |
 | `fork/msvc_env.ps1` | MSVC environment for `cl`, in place of `ilammy/msvc-dev-cmd` (Node.js 20 in every release) |
-| `.github/workflows/fork-bench.yml`, `fork/bench/` | ugrep vs GNU grep vs BSD grep on six platforms, with machine info |
+| `.github/workflows/fork-bench.yml`, `fork/bench/` | ugrep vs GNU grep vs BSD grep vs Select-String on six platforms, with machine info; conclusions in `fork/bench/FINDINGS.md` |
+| `Formula/ugrep-fork.rb`, `bucket/ugrep-fork.json` | Homebrew formula and Scoop manifest; `fork/update_packages.py` updates them, `.github/workflows/fork-packages.yml` installs and tests them |
 
 ## Releases / 發布
 
@@ -121,12 +154,18 @@ Because of the source fix these binaries are not upstream's, so they are not
 released under upstream's tag. They are `vX.Y.Z-fork.N`: X.Y.Z is the latest
 upstream tag below `develop` (and what `ugrep --version` prints), N counts
 this fork's releases of it. CI publishes on every push to `develop` whose tree
-is not yet released; a tree already released is built and tested only. The
+is not yet released; a tree already released is built and tested only. A push
+that touches only the benchmark, the packages or this file does not run it
+(`paths-ignore` in `fork-release.yml`). After a release, run
+`python3 -I fork/update_packages.py vX.Y.Z-fork.N` and commit the formula and
+manifest. The
 release notes list every file that differs from upstream.
 
 因為有原始碼修正，這些執行檔不是上游的，所以不掛在上游的 tag 下，而是 `vX.Y.Z-fork.N`：X.Y.Z
 是 `develop` 底下最新的上游 tag（也是 `ugrep --version` 印出的版本），N 是本 fork 對它的第幾次
-發布。每次推送到 `develop` 時，若那個 tree 還沒發布過，CI 就發布；已發布過的只建置與測試。
+發布。每次推送到 `develop` 時，若那個 tree 還沒發布過，CI 就發布；已發布過的只建置與測試。只動到
+基準測試、套件或本檔的推送不會執行它（`fork-release.yml` 的 `paths-ignore`）。發布之後執行
+`python3 -I fork/update_packages.py vX.Y.Z-fork.N`，再提交 formula 與 manifest。
 release notes 會列出每一個與上游不同的檔案。
 
 ## Moving to a new upstream release / 換到新的上游版本

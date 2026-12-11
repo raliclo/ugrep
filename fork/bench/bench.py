@@ -384,7 +384,7 @@ def main():
             L.append("| %s%s | `%s` | %s |" % (r["case"], "" if r["agree"] else " **MISMATCH**",
                                               " ".join(r["args"]).replace("|", "\\|"), " | ".join(cells)))
         L.append("")
-        with open(a.md, "w", encoding="utf-8") as f:
+        with open(a.md, "w", encoding="utf-8", newline="\n") as f:
             f.write("\n".join(L))
     return 1 if mismatches else 0
 
