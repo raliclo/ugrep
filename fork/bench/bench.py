@@ -64,8 +64,19 @@ def ps_quote(s):
     return "'" + s.replace("'", "''") + "'"
 
 
-def select_string_cmd(pwsh, spec, corpus):
-    """pwsh command line for one case; its stdout is what grep would print."""
+def select_string_cmd(pwsh, spec, corpus, out_path):
+    """pwsh command line for one case; it writes what grep would print to out_path.
+
+    The lines go through one buffered StreamWriter, not to stdout: pwsh sends
+    each string on stdout through Out-Default and the host one write at a
+    time, about 35 us a line on a GitHub Windows runner (run 48717869255:
+    27.6 s for 750,000 lines, 106 s for 3,000,000, where the search alone is
+    about 1 s). That measures the console host, not Select-String.
+    輸出經由單一個有緩衝的 StreamWriter 寫入，而不是 stdout：pwsh 寫到 stdout 的每個字串都要
+    經過 Out-Default 與 host、一行寫一次，在 GitHub Windows runner 上每行約 35 微秒（run
+    48717869255：75 萬行 27.6 秒、300 萬行 106 秒，而搜尋本身約 1 秒）。那量的是 console
+    host，不是 Select-String。
+    """
     ss = "Select-String -LiteralPath %s -Pattern %s" % (ps_quote(corpus), ps_quote(spec["pat"]))
     if spec.get("simple"):
         ss += " -SimpleMatch"
@@ -75,18 +86,29 @@ def select_string_cmd(pwsh, spec, corpus):
         ss += " -NotMatch"
     out = spec.get("out", "lines")
     if out == "count":
-        script = "(%s | Measure-Object).Count" % ss
+        body = "$w.WriteLine((%s | Measure-Object).Count)" % ss
     elif out == "only":
-        script = "%s -AllMatches | ForEach-Object { $_.Matches.Value }" % ss
+        body = "foreach ($m in (%s -AllMatches)) { foreach ($x in $m.Matches) { $w.WriteLine($x.Value) } }" % ss
     else:
-        script = ss + " -Raw"
-    return [pwsh, "-NoProfile", "-NonInteractive", "-Command", "$ProgressPreference='SilentlyContinue'; " + script]
+        body = "foreach ($l in (%s -Raw)) { $w.WriteLine($l) }" % ss
+    script = ("$ProgressPreference='SilentlyContinue'; "
+              "$w = [IO.StreamWriter]::new(%s, $false, [Text.UTF8Encoding]::new($false), 1MB); "
+              "try { %s } finally { $w.Close() }" % (ps_quote(out_path), body))
+    return [pwsh, "-NoProfile", "-NonInteractive", "-Command", script]
 
-def run(cmd, out_path, env):
-    with open(out_path, "wb") as out:
+def run(cmd, out_path, env, writes_itself=False):
+    """Time cmd; its output lands in out_path, from stdout unless writes_itself."""
+    if writes_itself:
+        if os.path.exists(out_path):
+            os.remove(out_path)
         t = time.perf_counter()
-        p = subprocess.run(cmd, stdout=out, stderr=subprocess.PIPE, env=env)
+        p = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env)
         dt = time.perf_counter() - t
+    else:
+        with open(out_path, "wb") as out:
+            t = time.perf_counter()
+            p = subprocess.run(cmd, stdout=out, stderr=subprocess.PIPE, env=env)
+            dt = time.perf_counter() - t
     if p.returncode not in (0, 1):
         raise RuntimeError("%s exited %d: %s" % (" ".join(cmd), p.returncode, p.stderr.decode(errors="replace").strip()))
     with open(out_path, "rb") as f:
@@ -240,14 +262,12 @@ def main():
         for label, args, spec in CASES:
             row = {"case": label, "args": args, "tools": {}}
             for name, path in tools:
-                if name == SELECT_STRING:
-                    cmd = select_string_cmd(path, spec, a.corpus)
-                else:
-                    cmd = [path] + args + [a.corpus]
-                run(cmd, out_path, env)  # warm-up: the corpus is read from the page cache afterwards
+                own = name == SELECT_STRING
+                cmd = select_string_cmd(path, spec, a.corpus, out_path) if own else [path] + args + [a.corpus]
+                run(cmd, out_path, env, own)  # warm-up: the corpus is read from the page cache afterwards
                 times, lines = [], None
                 for _ in range(a.runs):
-                    dt, n = run(cmd, out_path, env)
+                    dt, n = run(cmd, out_path, env, own)
                     times.append(dt)
                     lines = n
                 row["tools"][name] = {"min_s": round(min(times), 4), "median_s": round(statistics.median(times), 4), "lines": lines}

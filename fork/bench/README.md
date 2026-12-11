@@ -56,12 +56,20 @@ anything. Each case is written in its syntax in `CASES` (`-SimpleMatch` for
 `\bok\b` for `-w ok`, `Measure-Object` for `-c`, `-AllMatches` and
 `Matches.Value` for `-o`), and its line count must agree like any other tool's.
 Each timing includes starting `pwsh`; the machine table gives that cost alone.
+The lines are written to the output file through one buffered
+`System.IO.StreamWriter`, not to stdout. Written to stdout, every line goes
+through `Out-Default` and the console host one at a time, about 35 µs a line:
+run 48717869255 took 27.6 s for 750,000 lines and 106 s for 3,000,000, while
+the search itself takes about 1 s. That measures the host, not `Select-String`.
 
 Windows 報告另有 `select-string` 欄：PowerShell 內建的 `Select-String`，是 Windows 使用者
 不裝任何東西就有的工具。每個案例在 `CASES` 裡以它的語法寫成（`-F` 對應 `-SimpleMatch`、grep
 區分大小寫處都加 `-CaseSensitive`、`-v` 對應 `-NotMatch`、`-w ok` 寫成 `\bok\b`、`-c` 用
 `Measure-Object`、`-o` 用 `-AllMatches` 與 `Matches.Value`），它的輸出行數和其他工具一樣必須
-一致。每次計時都包含啟動 `pwsh`；機器資訊表另列單獨啟動的成本。
+一致。每次計時都包含啟動 `pwsh`；機器資訊表另列單獨啟動的成本。輸出經由單一個有緩衝的
+`System.IO.StreamWriter` 寫進輸出檔，而不是 stdout。寫到 stdout 時每一行都要逐一經過
+`Out-Default` 與 console host，每行約 35 微秒：run 48717869255 中 75 萬行花了 27.6 秒、300 萬行
+106 秒，而搜尋本身約 1 秒。那量的是 host，不是 `Select-String`。
 
 ```powershell
 python -I fork/bench/bench.py --corpus bench-corpus-v1/app.log `
