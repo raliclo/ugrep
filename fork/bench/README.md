@@ -5,11 +5,14 @@ machine it ran on beside the timings, so two reports can be compared.
 CI runs it on six platforms (`.github/workflows/fork-bench.yml`); the
 `bench-report` artifact of a run puts them side by side.
 What the runs so far show is summed up in [`FINDINGS.md`](FINDINGS.md).
+Editing `FINDINGS.md`, this README or `results/` starts no CI run; any
+other change under `fork/bench/` does.
 
 `bench.py` 在同一份語料上計時 ugrep、GNU grep 與 BSD grep，並把執行的機器資訊與時間寫在一起，
 讓兩份報告可以比較。CI 在六個平台上執行（`.github/workflows/fork-bench.yml`）；每次執行的
 `bench-report` artifact 把它們並排。
 到目前為止的結論整理在 [`FINDINGS.md`](FINDINGS.md)。
+修改 `FINDINGS.md`、本 README 或 `results/` 不會觸發 CI；`fork/bench/` 下其他檔案的修改會。
 
 ## Corpus / 語料
 
