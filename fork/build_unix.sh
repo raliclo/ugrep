@@ -3,11 +3,13 @@
 #  fork/build_unix.sh PLATFORM VERSION OUTDIR [NAME]
 #
 #  Build, test and package ugrep on Linux or macOS for this fork's
-#  release. VERSION is what the binary must print (upstream's X.Y.Z); NAME
-#  (default VERSION) names the archive, e.g. 7.8.5-fork.1. Writes
+#  release. VERSION is upstream's X.Y.Z, as src/ says it; NAME (default
+#  VERSION), e.g. 7.8.5-fork.1, names the archive and is what --version
+#  prints. Writes
 #  OUTDIR/ugrep-NAME-PLATFORM.tar.zst and its .sha256.
-#  在 Linux 或 macOS 上為本 fork 的 release 建置、測試並打包 ugrep。VERSION 是執行檔必須印出
-#  的版本（上游的 X.Y.Z）；NAME（預設同 VERSION）用來命名封存，例如 7.8.5-fork.1。
+#  在 Linux 或 macOS 上為本 fork 的 release 建置、測試並打包 ugrep。VERSION 是上游的 X.Y.Z
+#  （src/ 中所寫）；NAME（預設同 VERSION），例如 7.8.5-fork.1，用來命名封存，也是 --version
+#  印出的版本。
 #  寫出 OUTDIR/ugrep-NAME-PLATFORM.tar.zst 與其 .sha256。
 #
 #  Linux: --enable-static, so the binary runs on any distribution of the
@@ -53,6 +55,31 @@ tar -xjf "$work/$pcre2_tar" -C "$work"
     make -j4 >/dev/null && make install >/dev/null)
 test -f "$pcre2/lib/libpcre2-8.a" || { echo "build_unix.sh: PCRE2 built no libpcre2-8.a" >&2; exit 1; }
 
+# The release says what it is: NAME (7.8.5-fork.7) in place of upstream's
+# X.Y.Z in --version, written into this build's copy of the two defines and
+# put back on exit, so the tree stays upstream's. Only here and in
+# build_windows.ps1 and the formula: the LinuxCS guest builds src/ itself and
+# keeps printing 7.8.5. Rejected: a CPPFLAGS -DUGREP_VERSION, which the
+# unconditional #define in ugrep.hpp overrides; an #ifndef guard there, a
+# source change carried against every upstream merge.
+# release 標明自己是什麼：--version 以 NAME（7.8.5-fork.7）取代上游的 X.Y.Z，寫進本次建置
+# 那兩處 define，結束時還原，所以樹仍是上游的。只在這裡、build_windows.ps1 與 formula 做：
+# LinuxCS guest 自行建置 src/，仍印出 7.8.5。否決：CPPFLAGS 的 -DUGREP_VERSION——ugrep.hpp
+# 無條件的 #define 會蓋掉它；在那裡加 #ifndef——那是每次合併上游都要帶著的原始碼改動。
+stamped="$root/src/ugrep.hpp $root/src/ugrep-indexer.cpp"
+if [ "$NAME" != "$VERSION" ]; then
+    for f in $stamped; do
+        grep -q "^#define UGREP_VERSION \"$VERSION\"\$" "$f" ||
+            { echo "build_unix.sh: $f has no #define UGREP_VERSION \"$VERSION\"" >&2; exit 1; }
+        cp -p "$f" "$work/$(basename "$f").orig"
+    done
+    trap 'for f in $stamped; do cp -p "$work/$(basename "$f").orig" "$f"; done' EXIT
+    for f in $stamped; do
+        sed "s/^#define UGREP_VERSION \"$VERSION\"\$/#define UGREP_VERSION \"$NAME\"/" \
+            "$work/$(basename "$f").orig" > "$f"
+    done
+fi
+
 # upstream build.sh's order: automake must not think the generated files are stale
 # 與上游 build.sh 相同的順序：不讓 automake 以為產生的檔案過期
 touch aclocal.m4 Makefile.am lib/Makefile.am src/Makefile.am
@@ -78,9 +105,16 @@ make test
 line=$(bin/ugrep --version | head -1)
 echo "$line"
 case $line in
-    "ugrep $VERSION "*) ;;
-    *) echo "build_unix.sh: the binary says '$line', expected ugrep $VERSION" >&2; exit 1 ;;
+    "ugrep $NAME "*) ;;
+    *) echo "build_unix.sh: the binary says '$line', expected ugrep $NAME" >&2; exit 1 ;;
 esac
+if [ "$NAME" != "$VERSION" ]; then
+    iline=$(bin/ugrep-indexer --version | head -1)
+    case $iline in
+        "ugrep-indexer $NAME "*) ;;
+        *) echo "build_unix.sh: the indexer says '$iline', expected ugrep-indexer $NAME" >&2; exit 1 ;;
+    esac
+fi
 # PCRE2 must be in, and must answer: -P, and a grep-mode back-reference.
 # PCRE2 必須在裡面，而且要能回答：-P，以及 grep 模式的回溯參照。
 case $line in

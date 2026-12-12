@@ -38,6 +38,10 @@ class UgrepFork < Formula
     touch %w[config.h.in Makefile.in lib/Makefile.in src/Makefile.in]
     sleep 1
     touch "configure"
+    # --version says 7.8.5-fork.N, as the release binaries do; the tag's source keeps upstream's 7.8.5
+    # --version 印出 7.8.5-fork.N，與 release 執行檔相同；tag 的原始碼仍是上游的 7.8.5
+    inreplace %w[src/ugrep.hpp src/ugrep-indexer.cpp], /^#define UGREP_VERSION "[^"]*"$/,
+              "#define UGREP_VERSION \"#{version}\""
     system "./configure", "--disable-silent-rules", "--without-bzip3", *std_configure_args
     system "make"
     system "make", "install"
@@ -45,6 +49,7 @@ class UgrepFork < Formula
 
   test do
     (testpath/"t.txt").write("a^b\nabab\nx\\y\nHello World!\n")
+    assert_match(/^ugrep #{Regexp.escape(version.to_s)} /, shell_output("#{bin}/ugrep --version"))
     assert_match "Hello World!", shell_output("#{bin}/ug Hello #{testpath}/t.txt")
     # the fork: ERE ^ never matches mid-line (upstream 7.8.5 prints 1)
     # fork 的修正：ERE 的 ^ 不在行中命中（上游 7.8.5 印出 1）

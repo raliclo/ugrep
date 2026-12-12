@@ -2,11 +2,13 @@
 #  fork/build_windows.ps1 -Arch x64|arm64 -Platform PLAT -Version X.Y.Z -OutDir DIR [-Name N]
 #
 #  Build and package ugrep with MSVC, inside a developer environment for
-#  -Arch (the workflow sets one up). -Version is what the binary must print;
-#  -Name (default -Version) names the archive, e.g. 7.8.5-fork.1. Writes
+#  -Arch (the workflow sets one up). -Version is upstream's X.Y.Z, as src/
+#  says it; -Name (default -Version), e.g. 7.8.5-fork.1, names the archive and
+#  is what --version prints. Writes
 #  DIR/ugrep-NAME-PLAT.zip and its .sha256.
 #  在 -Arch 的 MSVC 開發環境中（workflow 會先準備好）建置並打包 ugrep。
-#  -Version 是執行檔必須印出的版本；-Name（預設同 -Version）用來命名封存，例如 7.8.5-fork.1。
+#  -Version 是上游的 X.Y.Z（src/ 中所寫）；-Name（預設同 -Version），例如 7.8.5-fork.1，
+#  用來命名封存，也是 --version 印出的版本。
 #  寫出 DIR/ugrep-NAME-PLAT.zip 與其 .sha256。
 #
 #  Why cl directly and not msvc/ugrep.sln: the solution has no ARM64
@@ -107,7 +109,24 @@ foreach ($f in $lib) {
     }
     Compile "$root\lib\$f.cpp" $extra
 }
-foreach ($f in $src) { Compile "$root\src\$f.cpp" @() }
+# --version says NAME (7.8.5-fork.7), as in build_unix.sh: this build's copy
+# of ugrep.hpp gets it, and the original goes back once src/ is compiled.
+# --version 印出 NAME（7.8.5-fork.7），與 build_unix.sh 相同：本次建置的 ugrep.hpp 寫入它，
+# src/ 編譯完就放回原檔。
+$hpp = "$root\src\ugrep.hpp"
+$hppOrig = Join-Path $obj 'ugrep.hpp.orig'
+$define = "#define UGREP_VERSION `"$Version`""
+if ($Name -ne $Version) {
+    $text = [IO.File]::ReadAllText($hpp)
+    if (([regex]::Matches($text, [regex]::Escape($define))).Count -ne 1) { throw "$hpp has no single $define" }
+    Copy-Item $hpp $hppOrig
+    [IO.File]::WriteAllText($hpp, $text.Replace($define, "#define UGREP_VERSION `"$Name`""), (New-Object Text.UTF8Encoding($false)))
+}
+try {
+    foreach ($f in $src) { Compile "$root\src\$f.cpp" @() }
+} finally {
+    if (Test-Path $hppOrig) { Copy-Item -Force $hppOrig $hpp }
+}
 # zopen.c is C, not C++.
 # zopen.c 是 C，不是 C++。
 Invoke-Checked 'cl' (@('/nologo', '/c', '/O2', '/MT', '/TC', '/DNDEBUG', '/D_CRT_SECURE_NO_WARNINGS',
@@ -121,7 +140,7 @@ Invoke-Checked 'link' (@('/nologo', "/OUT:$exe", '/SUBSYSTEM:CONSOLE', '/OPT:REF
 
 $line = (& $exe --version | Select-Object -First 1)
 Write-Output $line
-if (-not $line.StartsWith("ugrep $Version ")) { throw "the binary says '$line', expected ugrep $Version" }
+if (-not $line.StartsWith("ugrep $Name ")) { throw "the binary says '$line', expected ugrep $Name" }
 # PCRE2 must be in, and must answer: -P, and a grep-mode back-reference.
 # PCRE2 必須在裡面，而且要能回答：-P，以及 grep 模式的回溯參照。
 if ($line -notmatch '-P:pcre2') { throw "the binary says '$line', expected -P:pcre2" }
